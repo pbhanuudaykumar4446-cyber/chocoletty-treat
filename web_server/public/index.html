@@ -1358,11 +1358,21 @@
       render();
     }
 
+    function escapeHtmlAttr(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
     async function handleAdminReelsUpload(input) {
       const files = Array.from(input.files || []);
       if (!files.length) return;
       const linkedSelect = document.getElementById('reelLinkedProd');
       const linkedProductId = linkedSelect ? linkedSelect.value : (state.products[0]?.id || 'prod-kunafa');
+      const customTitleInput = document.getElementById('reelCustomTitle');
+      const customTitle = customTitleInput ? customTitleInput.value.trim() : '';
       try {
         let anyOffline = false;
         for (let i = 0; i < files.length; i++) {
@@ -1370,9 +1380,13 @@
           showToast(`Saving "${files[i].name}" (${mb} MB)...`);
           const up = await uploadFileToServer(files[i]);
           if (up.offline) anyOffline = true;
+          const fallbackTitle = files[i].name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+          const finalTitle = customTitle
+            ? (files.length > 1 ? `${customTitle} (${i + 1})` : customTitle)
+            : fallbackTitle;
           state.reels.unshift({
             id: 'reel-' + Date.now() + '-' + i,
-            title: files[i].name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+            title: finalTitle,
             subtitle: 'Tap to inspect & book this featured chocolate',
             fileName: up.fileName,
             videoUrl: up.url,
@@ -1381,6 +1395,7 @@
             active: true,
           });
         }
+        if (customTitleInput) customTitleInput.value = '';
         state.failedReelVideoIds.clear();
         await adminSyncSave();
         showToast(anyOffline ? 'Video saved offline! Playing in User Portal & will sync when online.' : 'Video live! Playing #1 on Storefront now.');
@@ -1388,6 +1403,21 @@
       } catch (err) {
         showToast('Video upload failed — please retry on stable connection.');
       }
+    }
+
+    async function renameAdminReel(idx) {
+      const r = state.reels[idx];
+      if (!r) return;
+      const input = document.getElementById(`reelTitle_${idx}`);
+      const nextTitle = input ? input.value.trim() : '';
+      if (!nextTitle) {
+        showToast('Please enter a video name');
+        return;
+      }
+      r.title = nextTitle;
+      await adminSyncSave();
+      showToast(`Video renamed to "${nextTitle}"`);
+      render();
     }
 
     async function handleProductMultiImages(input) {
@@ -1408,14 +1438,18 @@
       const wrap = document.getElementById('prodVideoWrap');
       if (!wrap) return;
       const ed = state.editingProductId ? byId(state.products, state.editingProductId) : null;
-      const label = state.removeExistingProductVideo
-        ? 'Video removed (click Save Product)'
-        : (state.pendingProductVideo ? state.pendingProductVideo.name : (ed?.videoName || 'No product video uploaded'));
       const hasVideo = !state.removeExistingProductVideo && (state.pendingProductVideo || ed?.videoUrl);
-      wrap.innerHTML = `
-        <span id="prodVideoLabel" class="text-xs text-[var(--muted-foreground)]">${label}</span>
-        ${hasVideo ? `<button type="button" onclick="clearFormProductVideo()" class="text-xs font-bold px-2.5 py-1 rounded-lg border border-[var(--border)] text-[var(--error)] bg-[var(--card)]">Remove Video ✕</button>` : ''}
-      `;
+      const currentName = state.pendingProductVideo ? state.pendingProductVideo.name : (ed?.videoName || '');
+      if (state.removeExistingProductVideo) {
+        wrap.innerHTML = `<span id="prodVideoLabel" class="text-xs text-[var(--muted-foreground)]">Video removed (click Save Product)</span>`;
+      } else if (hasVideo) {
+        wrap.innerHTML = `
+          <input id="pVideoName" type="text" value="${escapeHtmlAttr(currentName)}" placeholder="Enter custom video name" class="flex-1 min-w-[160px] text-xs px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)]" />
+          <button type="button" onclick="clearFormProductVideo()" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)] bg-[var(--card)]">Remove Video ✕</button>
+        `;
+      } else {
+        wrap.innerHTML = `<span id="prodVideoLabel" class="text-xs text-[var(--muted-foreground)]">No product video uploaded</span>`;
+      }
     }
 
     async function handleProductVideoUpload(input) {
@@ -1459,9 +1493,10 @@
       const videoUrl = state.removeExistingProductVideo
         ? null
         : (state.pendingProductVideo ? state.pendingProductVideo.url : (existing?.videoUrl || null));
+      const customVidName = document.getElementById('pVideoName')?.value.trim();
       const videoName = state.removeExistingProductVideo
         ? null
-        : (state.pendingProductVideo ? state.pendingProductVideo.name : (existing?.videoName || null));
+        : (customVidName || (state.pendingProductVideo ? state.pendingProductVideo.name : (existing?.videoName || null)));
 
       if (existing) {
         Object.assign(existing, { name, subtitle, desc, cat, cocoaId, sealId, modelStyle, price, mrp, weight, stock, images, videoUrl, videoName, isNewArrival: isNew });
@@ -2108,10 +2143,6 @@
             : `<button onclick="openCustomerAuthModal('register')" class="text-xs font-bold px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)]">Create Account</button>`}
           <button onclick="quickTransition(() => setTab('bag'))" class="text-xs font-bold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Bag (${bagCount})</button>
           <button onclick="quickTransition(() => setTab('orders'))" class="text-xs font-bold px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)]">Track Map</button>
-          ${(!window.CHOCOLETTY_OFFLINE_BUNDLE && location.protocol !== 'file:') ? `
-            <button onclick="triggerPwaInstall()" class="text-xs font-bold px-3 py-2 rounded-xl border border-[#D2964B] bg-[#FFF4E0] text-[#2B1710]">${state.deferredInstallPrompt ? '📲 Install Offline App' : '📲 Offline App'}</button>
-            <a href="/chocoletty-offline.html?download=1" download="Chocoletty_Treat_Offline.html" class="text-xs font-bold px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)]">⬇ Save Offline File</a>
-          ` : ''}
         `;
       } else {
         rightCtrl.innerHTML = state.adminToken ? `
@@ -2598,8 +2629,12 @@
               </div>
               <div id="adminGalleryPreview" class="flex gap-1.5 flex-wrap"></div>
               <div id="prodVideoWrap" class="flex items-center justify-between gap-2 flex-wrap">
-                <span id="prodVideoLabel" class="text-xs text-[var(--muted-foreground)]">${state.removeExistingProductVideo ? 'Video removed (click Save Product)' : (state.pendingProductVideo ? state.pendingProductVideo.name : (ed?.videoName || 'No product video uploaded'))}</span>
-                ${(!state.removeExistingProductVideo && (state.pendingProductVideo || ed?.videoUrl)) ? `<button type="button" onclick="clearFormProductVideo()" class="text-xs font-bold px-2.5 py-1 rounded-lg border border-[var(--border)] text-[var(--error)] bg-[var(--card)]">Remove Video ✕</button>` : ''}
+                ${state.removeExistingProductVideo
+                  ? `<span id="prodVideoLabel" class="text-xs text-[var(--muted-foreground)]">Video removed (click Save Product)</span>`
+                  : ((state.pendingProductVideo || ed?.videoUrl) ? `
+                    <input id="pVideoName" type="text" value="${escapeHtmlAttr(state.pendingProductVideo ? state.pendingProductVideo.name : (ed?.videoName || ''))}" placeholder="Enter custom video name" class="flex-1 min-w-[160px] text-xs px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)]" />
+                    <button type="button" onclick="clearFormProductVideo()" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)] bg-[var(--card)]">Remove Video ✕</button>
+                  ` : `<span id="prodVideoLabel" class="text-xs text-[var(--muted-foreground)]">No product video uploaded</span>`)}
               </div>
             </div>
             <div class="grid grid-cols-4 gap-2">
@@ -2648,6 +2683,9 @@
                 ${state.products.map(p => `<option value="${p.id}">${p.name} (${inr(p.price)})</option>`).join('')}
               </select>
             </label>
+            <label class="block text-xs font-bold">Custom Video Name (optional)
+              <input id="reelCustomTitle" type="text" placeholder="e.g. Dubai Kunafa Bar Crunch" class="mt-1 w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+            </label>
             <label class="block cursor-pointer p-5 rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--content)] text-center space-y-1">
               <div class="text-sm font-bold">Upload Multiple Reel Videos (.mp4 / .webm)</div>
               <input type="file" accept="video/*" multiple onchange="handleAdminReelsUpload(this)" class="hidden" />
@@ -2661,21 +2699,27 @@
             ${state.reels.map((r, idx) => {
               const lp = byId(state.products, r.linkedProductId);
               return `
-                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div class="flex items-center gap-3 min-w-0">
-                    <span class="text-xs font-black px-2 py-1 rounded-lg bg-[var(--secondary)]">#${idx + 1}</span>
-                    <div class="min-w-0">
-                      <div class="text-sm font-extrabold truncate">${r.title}</div>
-                      <div class="text-xs text-[var(--muted-foreground)] truncate">${r.fileName} • Linked: <strong>${lp ? lp.name : 'Auto'}</strong></div>
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0 flex-1">
+                      <span class="text-xs font-black px-2 py-1 rounded-lg bg-[var(--secondary)]">#${idx + 1}</span>
+                      <div class="min-w-0 flex-1">
+                        <div class="text-sm font-extrabold truncate">${r.title}</div>
+                        <div class="text-xs text-[var(--muted-foreground)] truncate">${r.fileName} • Linked: <strong>${lp ? lp.name : 'Auto'}</strong></div>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <select onchange="state.reels[${idx}].linkedProductId=this.value; adminSyncSave(); render();" class="text-xs px-2 py-1 rounded-lg bg-[var(--content)] border border-[var(--border)] max-w-[140px]">
+                        ${state.products.map(p => `<option value="${p.id}" ${r.linkedProductId === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}
+                      </select>
+                      ${idx > 0 ? `<button onclick="const [item]=state.reels.splice(${idx},1); state.reels.unshift(item); adminSyncSave(); showToast('Moved to #1 Live Now!'); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)]">Play #1</button>` : `<span class="text-xs font-extrabold px-2 py-1 rounded bg-[#D2964B] text-[#2B1710]">LIVE #1</span>`}
+                      <button onclick="state.reels[${idx}].active=!state.reels[${idx}].active; adminSyncSave(); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border ${r.active ? 'border-[var(--success)] text-[var(--success)]' : 'border-[var(--border)]'}">${r.active ? 'Active' : 'Paused'}</button>
+                      <button onclick="state.reels.splice(${idx},1); adminSyncSave(); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)]">Remove</button>
                     </div>
                   </div>
                   <div class="flex items-center gap-2">
-                    <select onchange="state.reels[${idx}].linkedProductId=this.value; adminSyncSave(); render();" class="text-xs px-2 py-1 rounded-lg bg-[var(--content)] border border-[var(--border)] max-w-[140px]">
-                      ${state.products.map(p => `<option value="${p.id}" ${r.linkedProductId === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}
-                    </select>
-                    ${idx > 0 ? `<button onclick="const [item]=state.reels.splice(${idx},1); state.reels.unshift(item); adminSyncSave(); showToast('Moved to #1 Live Now!'); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)]">Play #1</button>` : `<span class="text-xs font-extrabold px-2 py-1 rounded bg-[#D2964B] text-[#2B1710]">LIVE #1</span>`}
-                    <button onclick="state.reels[${idx}].active=!state.reels[${idx}].active; adminSyncSave(); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border ${r.active ? 'border-[var(--success)] text-[var(--success)]' : 'border-[var(--border)]'}">${r.active ? 'Active' : 'Paused'}</button>
-                    <button onclick="state.reels.splice(${idx},1); adminSyncSave(); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)]">Remove</button>
+                    <input id="reelTitle_${idx}" type="text" value="${escapeHtmlAttr(r.title)}" onkeydown="if(event.key==='Enter'){event.preventDefault(); renameAdminReel(${idx});}" placeholder="Rename video title..." class="flex-1 text-xs px-3 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)]" />
+                    <button type="button" onclick="renameAdminReel(${idx})" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)]">Rename</button>
                   </div>
                 </div>
               `;
