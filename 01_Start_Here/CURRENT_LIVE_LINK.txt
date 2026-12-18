@@ -1,7 +1,8 @@
-﻿Chocoletty Treat - Latest Live Links (Updated 2026-12-18 09:27:57)
-Customer Storefront: https://parameters-frequently-cells-loaded.trycloudflare.com/user
-Admin Panel:         https://parameters-frequently-cells-loaded.trycloudflare.com/admin
-Offline File Download: https://parameters-frequently-cells-loaded.trycloudflare.com/chocoletty-offline.html?download=1
+﻿Chocoletty Treat - Permanent 24/7 Live Links (Render Cloud - Updated 2026-12-18)
+Customer Storefront: https://chocoletty-treat.onrender.com/user
+Admin Panel:         https://chocoletty-treat.onrender.com/admin
+Offline File Download: https://chocoletty-treat.onrender.com/chocoletty-offline.html?download=1
+Health Check:        https://chocoletty-treat.onrender.com/health
 
-Note: Quick Cloudflare links stay online while this PC & tunnel remain running.
-For offline viewing anytime, open 01_Start_Here\Chocoletty_Treat_Offline.html or install the PWA!
+Note: Hosted 24/7 on Render (stays online even when Antigravity & your PC are turned off).
+For local PC offline viewing anytime, open 01_Start_Here\Chocoletty_Treat_Offline.html or install the PWA!

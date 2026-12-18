@@ -46,12 +46,14 @@ public class ChocolettyServer {
         String displayName;
         String password;
         int loginCount;
+        String recoveryCode;
 
-        Account(String username, String displayName, String password, int loginCount) {
+        Account(String username, String displayName, String password, int loginCount, String recoveryCode) {
             this.username = username;
             this.displayName = displayName;
             this.password = password;
             this.loginCount = loginCount;
+            this.recoveryCode = recoveryCode != null ? recoveryCode : "";
         }
     }
 
@@ -141,6 +143,8 @@ public class ChocolettyServer {
         server.createContext("/api/admin/logout", ChocolettyServer::handleAdminLogout);
         server.createContext("/api/admin/verify", ChocolettyServer::handleAdminVerify);
         server.createContext("/api/admin/password", ChocolettyServer::handleAdminCredentialsUpdate);
+        server.createContext("/api/admin/recovery-code", ChocolettyServer::handleAdminRecoveryCode);
+        server.createContext("/api/admin/forgot-password", ChocolettyServer::handleAdminForgotPassword);
         server.createContext("/api/admin/accounts", ChocolettyServer::handleAdminAccounts);
         server.createContext("/api/admin/state", ChocolettyServer::handleAdminStateSave);
         server.createContext("/api/upload", ChocolettyServer::handleAdminUpload);
@@ -160,8 +164,9 @@ public class ChocolettyServer {
             String dn = extractJsonString(trimmed, "displayName");
             String pw = extractJsonString(trimmed, "password");
             int cnt = extractJsonInt(trimmed, "loginCount");
+            String rc = extractJsonString(trimmed, "recoveryCode");
             if (un != null && pw != null) {
-                list.add(new Account(un, dn != null ? dn : un, pw, cnt));
+                list.add(new Account(un, dn != null ? dn : un, pw, cnt, rc));
             }
         }
         return list;
@@ -173,7 +178,11 @@ public class ChocolettyServer {
             sb.append("{\"username\":\"").append(escapeJson(a.username))
               .append("\",\"displayName\":\"").append(escapeJson(a.displayName))
               .append("\",\"password\":\"").append(escapeJson(a.password))
-              .append("\",\"loginCount\":").append(a.loginCount).append("}\n");
+              .append("\",\"loginCount\":").append(a.loginCount);
+            if (a.recoveryCode != null && !a.recoveryCode.isEmpty()) {
+                sb.append(",\"recoveryCode\":\"").append(escapeJson(a.recoveryCode)).append("\"");
+            }
+            sb.append("}\n");
         }
         Path tmp = file.resolveSibling(file.getFileName().toString() + ".tmp");
         Files.write(tmp, sb.toString().getBytes(StandardCharsets.UTF_8));
@@ -221,10 +230,11 @@ public class ChocolettyServer {
         }
         String envUser = System.getenv("ADMIN_USERNAME");
         String envPass = System.getenv("ADMIN_PASSWORD");
+        String envRecovery = System.getenv("ADMIN_RECOVERY_CODE");
         if (envUser != null && !envUser.trim().isEmpty()) seedUser = envUser.trim();
         if (envPass != null && !envPass.trim().isEmpty()) seedPass = envPass;
         List<Account> initial = new ArrayList<>();
-        initial.add(new Account(seedUser, "Admin", seedPass, 0));
+        initial.add(new Account(seedUser, "Admin", seedPass, 0, envRecovery != null ? envRecovery.trim() : ""));
         saveAccounts(ADMIN_ACCOUNTS_FILE, initial);
     }
 
@@ -269,7 +279,8 @@ public class ChocolettyServer {
         VALID_TOKENS.put(token, new SessionInfo(matched.username, matched.loginCount));
         String json = "{\"ok\":true,\"token\":\"" + token + "\",\"username\":\"" + escapeJson(matched.username)
                 + "\",\"displayName\":\"" + escapeJson(matched.displayName)
-                + "\",\"loginCount\":" + matched.loginCount + "}";
+                + "\",\"loginCount\":" + matched.loginCount
+                + ",\"hasRecoveryCode\":" + (matched.recoveryCode != null && !matched.recoveryCode.trim().isEmpty()) + "}";
         sendJson(exchange, 200, json);
     }
 
@@ -299,7 +310,8 @@ public class ChocolettyServer {
         }
         String json = "{\"ok\":true,\"username\":\"" + escapeJson(matched.username)
                 + "\",\"displayName\":\"" + escapeJson(matched.displayName)
-                + "\",\"loginCount\":" + session.loginCountAtLogin + "}";
+                + "\",\"loginCount\":" + session.loginCountAtLogin
+                + ",\"hasRecoveryCode\":" + (matched.recoveryCode != null && !matched.recoveryCode.trim().isEmpty()) + "}";
         sendJson(exchange, 200, json);
     }
 
@@ -348,6 +360,84 @@ public class ChocolettyServer {
         sendJson(exchange, 200, "{\"ok\":true,\"username\":\"" + escapeJson(target.username) + "\",\"displayName\":\"" + escapeJson(target.displayName) + "\"}");
     }
 
+    private static synchronized void handleAdminRecoveryCode(HttpExchange exchange) throws IOException {
+        SessionInfo session = getSession(exchange);
+        if (session == null) {
+            sendJson(exchange, 401, "{\"error\":\"Unauthorized\"}");
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String body = new String(readAllBytes(exchange.getRequestBody()), StandardCharsets.UTF_8);
+        String nextRecovery = extractJsonString(body, "recoveryCode");
+        if (nextRecovery == null || nextRecovery.trim().length() < 4) {
+            sendJson(exchange, 400, "{\"error\":\"Recovery Code must be at least 4 characters\"}");
+            return;
+        }
+        List<Account> accounts = loadAccounts(ADMIN_ACCOUNTS_FILE);
+        Account target = null;
+        for (Account a : accounts) {
+            if (a.username.equalsIgnoreCase(session.username)) {
+                target = a;
+                break;
+            }
+        }
+        if (target == null) {
+            sendJson(exchange, 404, "{\"error\":\"Account not found\"}");
+            return;
+        }
+        target.recoveryCode = nextRecovery.trim();
+        saveAccounts(ADMIN_ACCOUNTS_FILE, accounts);
+        sendJson(exchange, 200, "{\"ok\":true,\"hasRecoveryCode\":true}");
+    }
+
+    private static synchronized void handleAdminForgotPassword(HttpExchange exchange) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        ensureAdminAccounts();
+        String body = new String(readAllBytes(exchange.getRequestBody()), StandardCharsets.UTF_8);
+        String username = extractJsonString(body, "username");
+        String recoveryCode = extractJsonString(body, "recoveryCode");
+        String newPassword = extractJsonString(body, "newPassword");
+        if (username == null || username.trim().isEmpty()
+                || recoveryCode == null || recoveryCode.trim().isEmpty()
+                || newPassword == null || newPassword.trim().length() < 4) {
+            sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Enter Username, Recovery Code, and New Password (4+ chars)\"}");
+            return;
+        }
+        List<Account> accounts = loadAccounts(ADMIN_ACCOUNTS_FILE);
+        Account target = null;
+        for (Account a : accounts) {
+            if (a.username.trim().equalsIgnoreCase(username.trim())) {
+                target = a;
+                break;
+            }
+        }
+        if (target == null) {
+            sendJson(exchange, 401, "{\"ok\":false,\"error\":\"Invalid Username or Recovery Code\"}");
+            return;
+        }
+        String supplied = recoveryCode.trim();
+        String envRecovery = System.getenv("ADMIN_RECOVERY_CODE");
+        boolean matchesAccount = target.recoveryCode != null && !target.recoveryCode.trim().isEmpty()
+                && target.recoveryCode.trim().equals(supplied);
+        boolean matchesEnv = envRecovery != null && !envRecovery.trim().isEmpty()
+                && envRecovery.trim().equals(supplied);
+        if (!matchesAccount && !matchesEnv) {
+            sendJson(exchange, 401, "{\"ok\":false,\"error\":\"Invalid Username or Recovery Code\"}");
+            return;
+        }
+        target.password = newPassword.trim();
+        saveAccounts(ADMIN_ACCOUNTS_FILE, accounts);
+        final String targetUser = target.username;
+        VALID_TOKENS.entrySet().removeIf(entry -> entry.getValue().username.equalsIgnoreCase(targetUser));
+        sendJson(exchange, 200, "{\"ok\":true,\"username\":\"" + escapeJson(target.username) + "\",\"displayName\":\"" + escapeJson(target.displayName) + "\"}");
+    }
+
     private static synchronized void handleAdminAccounts(HttpExchange exchange) throws IOException {
         SessionInfo session = getSession(exchange);
         if (session == null) {
@@ -388,7 +478,7 @@ public class ChocolettyServer {
                     return;
                 }
             }
-            accounts.add(new Account(username.trim(), displayName.trim(), password.trim(), 0));
+            accounts.add(new Account(username.trim(), displayName.trim(), password.trim(), 0, ""));
             saveAccounts(ADMIN_ACCOUNTS_FILE, accounts);
             sendJson(exchange, 200, "{\"ok\":true}");
             return;
@@ -430,7 +520,7 @@ public class ChocolettyServer {
                 return;
             }
         }
-        Account created = new Account(phone.trim(), name.trim(), password.trim(), 1);
+        Account created = new Account(phone.trim(), name.trim(), password.trim(), 1, "");
         customers.add(created);
         saveAccounts(CUSTOMERS_FILE, customers);
         sendJson(exchange, 200, "{\"ok\":true,\"name\":\"" + escapeJson(created.displayName) + "\",\"phone\":\"" + escapeJson(created.username) + "\",\"loginCount\":1}");

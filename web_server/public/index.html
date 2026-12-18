@@ -249,6 +249,8 @@
       adminDisplayName: storedAdminSess?.displayName || 'Admin',
       adminLoginCount: storedAdminSess?.loginCount || 1,
       adminAccounts: [],
+      adminHasRecoveryCode: false,
+      adminForgotMode: false,
       adminAuthChecked: false,
       customerProfile: storedCust,
       guestVisitCount: guestVisitNum,
@@ -776,6 +778,7 @@
           state.adminUsername = v.username || 'admin';
           state.adminDisplayName = v.displayName || v.username || 'Admin';
           state.adminLoginCount = v.loginCount || 1;
+          state.adminHasRecoveryCode = !!v.hasRecoveryCode;
           saveAdminSessionLocally();
           await loadAdminAccounts();
           await flushOfflineAdminChanges();
@@ -821,6 +824,8 @@
         state.adminUsername = data.username || un;
         state.adminDisplayName = data.displayName || data.username || un;
         state.adminLoginCount = data.loginCount || 1;
+        state.adminHasRecoveryCode = !!data.hasRecoveryCode;
+        state.adminForgotMode = false;
         state.isOffline = false;
         sessionStorage.setItem('choco_admin_token', data.token);
         saveAdminSessionLocally();
@@ -937,6 +942,57 @@
         render();
       } else {
         showToast('Failed to update credentials');
+      }
+    }
+
+    async function submitAdminForgotPassword(e) {
+      e.preventDefault();
+      const un = document.getElementById('forgotAdminUser').value.trim();
+      const rc = document.getElementById('forgotAdminRecovery').value.trim();
+      const npw = document.getElementById('forgotAdminNewPw').value;
+      const cpw = document.getElementById('forgotAdminConfirmPw').value;
+      if (npw.length < 4) { showToast('New Password must be at least 4 characters'); return; }
+      if (npw !== cpw) { showToast('Passwords do not match!'); return; }
+      try {
+        const res = await fetch('/api/admin/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: un, recoveryCode: rc, newPassword: npw }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          showToast(data.error || 'Invalid Username or Recovery Code');
+          return;
+        }
+        await saveOfflineAdminCredential(data.username || un, data.displayName || un, npw, 1);
+        state.adminForgotMode = false;
+        state.adminUsername = data.username || un;
+        showToast('Password reset successful! Login with your new password.');
+        render();
+        const userEl = document.getElementById('adminUserInput');
+        if (userEl) userEl.value = data.username || un;
+      } catch (_) {
+        showToast('Cannot reset password while offline. Connect to internet first.');
+      }
+    }
+
+    async function saveAdminRecoveryCode(e) {
+      e.preventDefault();
+      const rc = document.getElementById('adminRecoveryInput').value.trim();
+      if (rc.length < 4) { showToast('Recovery Code must be at least 4 characters'); return; }
+      const res = await fetch('/api/admin/recovery-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Token': state.adminToken },
+        body: JSON.stringify({ recoveryCode: rc }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        state.adminHasRecoveryCode = true;
+        document.getElementById('adminRecoveryInput').value = '';
+        showToast('Backup Recovery Code saved! Keep it safe for Forgot Password.');
+        render();
+      } else {
+        showToast(data.error || 'Could not save Recovery Code');
       }
     }
 
@@ -2094,7 +2150,34 @@
       // Admin Login Gate
       if (!isUser && !state.adminToken) {
         document.getElementById('subNav').innerHTML = '';
-        document.getElementById('mainContent').innerHTML = `
+        document.getElementById('mainContent').innerHTML = state.adminForgotMode ? `
+          <div class="max-w-md mx-auto bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4 mt-6">
+            <div class="text-center space-y-1">
+              <div class="w-12 h-12 mx-auto rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center text-lg font-black">🔑</div>
+              <h2 class="text-lg font-extrabold">Reset Admin Password</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Enter your Username and Backup Recovery Code (or Render <code class="px-1 rounded bg-[var(--content)]">ADMIN_RECOVERY_CODE</code>) to set a new password.</p>
+            </div>
+            <form onsubmit="submitAdminForgotPassword(event)" class="space-y-3">
+              <label class="block text-xs font-bold">Username
+                <input id="forgotAdminUser" type="text" required value="${state.adminUsername || 'admin'}" placeholder="Enter Admin Username" class="mt-1 w-full text-sm px-3.5 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              </label>
+              <label class="block text-xs font-bold">Recovery Code / Master Key
+                <input id="forgotAdminRecovery" type="password" required placeholder="Enter your Recovery Code" class="mt-1 w-full text-sm px-3.5 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              </label>
+              <label class="block text-xs font-bold">New Password (min 4 chars)
+                <input id="forgotAdminNewPw" type="password" required minlength="4" autocomplete="new-password" placeholder="Enter New Password" class="mt-1 w-full text-sm px-3.5 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              </label>
+              <label class="block text-xs font-bold">Confirm New Password
+                <input id="forgotAdminConfirmPw" type="password" required minlength="4" autocomplete="new-password" placeholder="Re-enter New Password" class="mt-1 w-full text-sm px-3.5 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              </label>
+              <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Reset Password</button>
+              <button type="button" onclick="state.adminForgotMode=false; render();" class="w-full text-xs font-bold px-4 py-2.5 rounded-xl border border-[var(--border)]">← Back to Admin Login</button>
+            </form>
+            <div class="text-[11px] text-[var(--muted-foreground)] bg-[var(--content)] border border-[var(--border)] rounded-xl p-3">
+              <strong>Tip:</strong> Forgot your Recovery Code too? Open <strong>Render Dashboard → chocoletty-treat → Environment</strong>, set <code class="font-bold">ADMIN_RECOVERY_CODE</code>, save, and enter that code above.
+            </div>
+          </div>
+        ` : `
           <div class="max-w-md mx-auto bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4 mt-6">
             <div class="text-center space-y-1">
               <div class="w-12 h-12 mx-auto rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center text-lg font-black">🔒</div>
@@ -2108,6 +2191,9 @@
               <label class="block text-xs font-bold">Password
                 <input id="adminPassInput" type="password" required autocomplete="current-password" placeholder="Enter Admin Password" class="mt-1 w-full text-sm px-3.5 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
               </label>
+              <div class="flex justify-end">
+                <button type="button" onclick="state.adminForgotMode=true; render();" class="text-xs font-bold text-[var(--primary)] underline">Forgot Password?</button>
+              </div>
               <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Login to Admin Dashboard</button>
             </form>
           </div>
@@ -2841,6 +2927,19 @@
               </label>
               <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Save My Profile</button>
             </form>
+            <div class="pt-4 border-t border-[var(--border)] space-y-2">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-extrabold">Backup Recovery Code (Forgot Password)</h3>
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${state.adminHasRecoveryCode ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}">
+                  ${state.adminHasRecoveryCode ? '✅ Set' : '⚠️ Not Set'}
+                </span>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)]">Save a secret Recovery PIN/Code so you can reset your password anytime from <strong>Forgot Password?</strong> on the login screen.</p>
+              <form onsubmit="saveAdminRecoveryCode(event)" class="flex gap-2">
+                <input id="adminRecoveryInput" type="password" required minlength="4" placeholder="Enter new Recovery Code (min 4 chars)" class="flex-1 text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+                <button type="submit" class="text-xs font-extrabold px-4 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] whitespace-nowrap">Save Code</button>
+              </form>
+            </div>
           </div>
         </div>
       `;
