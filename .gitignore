@@ -1,0 +1,18 @@
+# Compiled Java output
+web_server/build/
+
+# Sensitive runtime credentials & customer PII (never commit to Git)
+web_server/data/admin_accounts.jsonl
+web_server/data/admin_config.json
+web_server/data/customers.jsonl
+web_server/data/*.tmp
+
+# Duplicate local backups / offline bundle (not needed for Render)
+02_Media_Assets/Uploaded_Backup/
+01_Start_Here/Chocoletty_Treat_Offline.html
+
+# Flutter / IDE artifacts
+.dart_tool/
+build/
+.idea/
+*.iml

@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: chocoletty-treat
+    runtime: docker
+    rootDir: web_server
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /health
+    # To persist new admin uploads/orders across restarts, switch to:
+    # plan: starter
+    # disk:
+    #   name: chocoletty-data
+    #   mountPath: /app/data
+    #   sizeGB: 5

@@ -1,0 +1,2888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chocoletty Treat</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <meta name="theme-color" content="#2B1710" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Chocoletty Treat" />
+  <!--MODE_INJECT-->
+  <!--OFFLINE_BUNDLE_INJECT-->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/vendor/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #FBF6F0;
+      --content: #F4EBDF;
+      --card: #FFFFFF;
+      --border: #E5D6C5;
+      --card-border: #EFE2D3;
+      --foreground: #2B1710;
+      --muted-foreground: #6E574D;
+      --primary: #2B1710;
+      --primary-foreground: #FFFFFF;
+      --secondary: #F3D49C;
+      --secondary-foreground: #2B1710;
+      --success: #2A7B5B;
+      --warning: #C97822;
+      --error: #B3261E;
+      --link: #7B4B34;
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    @keyframes spinSlow { to { transform: rotate(360deg); } }
+    @keyframes popInCinematic {
+      0% { opacity: 0; transform: scale(0.45) rotate(-14deg); }
+      65% { opacity: 1; transform: scale(1.08) rotate(3deg); }
+      100% { opacity: 1; transform: scale(1) rotate(0deg); }
+    }
+    @keyframes glowPulse {
+      0%, 100% { box-shadow: 0 0 24px rgba(210,150,75,0.45); }
+      50% { box-shadow: 0 0 48px rgba(243,212,156,0.85); }
+    }
+    @keyframes pulsePin {
+      0%, 100% { transform: scale(1); opacity: 0.9; }
+      50% { transform: scale(1.22); opacity: 0.45; }
+    }
+    @keyframes orderBlink {
+      0%, 100% {
+        border-color: #D9385A;
+        box-shadow: 0 0 0 3px rgba(217, 56, 90, 0.35), 0 0 28px rgba(217, 56, 90, 0.65);
+        transform: scale(1);
+      }
+      50% {
+        border-color: #F3D49C;
+        box-shadow: 0 0 0 6px rgba(243, 212, 156, 0.45), 0 0 36px rgba(210, 150, 75, 0.9);
+        transform: scale(1.015);
+      }
+    }
+    @keyframes dotBlink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.15; }
+    }
+    .anim-spin-fast { animation: spinSlow 0.55s linear infinite; }
+    .anim-cinematic { animation: popInCinematic 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .anim-glow { animation: glowPulse 2s ease-in-out infinite; }
+    .anim-pulse-pin { animation: pulsePin 1.8s ease-in-out infinite; transform-origin: center; }
+    .anim-order-blink { animation: orderBlink 0.9s ease-in-out infinite; }
+    .anim-dot-blink { animation: dotBlink 0.7s ease-in-out infinite; }
+    @media print {
+      body * { visibility: hidden; }
+      #invoicePrintArea, #invoicePrintArea * { visibility: visible; }
+      #invoicePrintArea { position: absolute; left: 0; top: 0; width: 100%; }
+    }
+    /* Minimal fallback utilities when Tailwind CDN is unavailable offline */
+    .hidden { display: none !important; }
+    img { max-width: 100%; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-7xl mx-auto p-2.5 sm:p-4 space-y-3.5">
+
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3 sm:px-5 sm:py-3.5 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="brandLogoBox" class="w-11 h-11 rounded-xl border border-[var(--border)] bg-[var(--content)] flex items-center justify-center overflow-hidden shrink-0">
+            <span class="text-xs font-bold text-[var(--muted-foreground)]">CT</span>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 class="text-base sm:text-lg font-extrabold tracking-tight">Chocoletty Treat</h1>
+              <span id="rolePill" class="text-xs px-2 py-0.5 rounded-full font-bold" style="background:#D2964B; color:#2B1710;">Luxe</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] truncate">3D Chocolates • Reels • Live Map Tracker • Razorpay</p>
+          </div>
+        </div>
+
+        <div id="topSearchWrap" class="flex-1 min-w-[200px] max-w-md">
+          <input type="text" oninput="state.searchQuery=this.value; render();" placeholder="Search Kunafa, 70% dark, truffles, new arrivals..." class="w-full text-xs px-4 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)] outline-none" />
+        </div>
+
+        <div id="headerRightControls" class="flex flex-wrap items-center gap-2"></div>
+      </div>
+
+      <nav id="subNav" class="flex items-center gap-2 overflow-x-auto whitespace-nowrap pt-1 border-t border-[var(--card-border)]"></nav>
+    </header>
+
+    <div id="offlineBanner" class="hidden rounded-2xl px-4 py-2.5 border border-[#D2964B] bg-[#FFF4E0] text-[#2B1710] flex flex-wrap items-center justify-between gap-2 text-xs"></div>
+
+    <main id="mainContent" class="space-y-4"></main>
+
+    <!-- Product Detail / Multi-Gallery / Video / 3D 360° Model Modal -->
+    <div id="productModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-3 sm:p-6">
+      <div id="productModalBody" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-4 sm:p-6 space-y-4"></div>
+    </div>
+
+    <!-- Invoice / Billing Modal -->
+    <div id="invoiceModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-3 sm:p-6">
+      <div id="invoiceModalBody" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-5 space-y-4"></div>
+    </div>
+
+    <!-- Razorpay Modal -->
+    <div id="razorpayModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-3">
+      <div id="razorpayModalBody" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl max-w-md w-full p-5 space-y-4"></div>
+    </div>
+
+    <!-- Customer Sign In / Create Account Modal -->
+    <div id="customerAuthModal" class="hidden fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-3">
+      <div id="customerAuthBody" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl max-w-md w-full p-5 space-y-4"></div>
+    </div>
+
+    <!-- Ultra-Fast (<1s) Different Fruit & Nut Loader (NO Brand Logo) -->
+    <div id="fruitNutLoader" class="hidden fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+      <div id="fruitNutLoaderCard" class="bg-[var(--card)] border-2 rounded-2xl px-6 py-4 flex flex-col items-center gap-2 shadow-2xl" style="border-color:#D2964B;"></div>
+    </div>
+
+    <!-- Cinematic Order Confirmed + Brand Logo + THANK YOU -->
+    <div id="cinematicModal" class="hidden fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4">
+      <div id="cinematicBody" class="max-w-md w-full"></div>
+    </div>
+
+    <!-- Admin Blinking Live Order Alert Popup -->
+    <div id="adminOrderAlertModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+      <div id="adminOrderAlertBody" class="max-w-md w-full"></div>
+    </div>
+
+    <!-- Persistent Blinking Floating Corner Pill (when minimized or pending orders exist) -->
+    <button id="adminBlinkingPill" onclick="openAdminOrderAlert(true)" class="hidden fixed bottom-4 left-4 z-40 px-4 py-3 rounded-2xl text-white font-black text-xs border-2 flex items-center gap-2.5 shadow-2xl anim-order-blink" style="background: linear-gradient(135deg, #7A1C32 0%, #2B1710 100%);">
+      <span class="w-3 h-3 rounded-full bg-[#F3D49C] anim-dot-blink"></span>
+      <span id="adminBlinkingPillText">NEW ORDER RECEIVED! TAP TO VIEW</span>
+    </button>
+
+    <div id="toast" class="hidden fixed bottom-4 right-4 z-50 max-w-sm bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold px-4 py-3 rounded-xl shadow-lg"></div>
+  </div>
+
+  <script>
+    const STUDIO_IMAGES = [
+      { id: 'kunafa_bar', label: 'Dubai Pistachio Kunafa Bar', src: '/assets/kunafa_bar.jpg' },
+      { id: 'dark_bar', label: 'Dark 70% Gold Foil Bar', src: '/assets/dark_bar.jpg' },
+      { id: 'hazelnut_bar', label: 'Hazelnut Praline Bar', src: '/assets/hazelnut_bar.jpg' },
+      { id: 'ruby_bark', label: 'Ruby Berry Bark', src: '/assets/ruby_bark.jpg' },
+      { id: 'truffle_box', label: 'Velvet Truffle Gift Box', src: '/assets/truffle_box.jpg' },
+      { id: 'caramel_tin', label: 'Caramel Tin Hamper', src: '/assets/caramel_tin.jpg' },
+    ];
+
+    const FRUITS_AND_NUTS = [
+      { name: 'Pistachio Crunch', color: '#4F8A4B', svg: '<circle cx="24" cy="24" r="14" fill="#8CC63F"/><path d="M24 10c5 4 7 9 7 14s-2 10-7 14c-5-4-7-9-7-14s2-10 7-14z" fill="#4F8A4B"/>' },
+      { name: 'Roasted Hazelnut', color: '#8B542F', svg: '<ellipse cx="24" cy="26" rx="13" ry="12" fill="#8B542F"/><path d="M12 21c4-6 20-6 24 0" fill="#D2964B"/>' },
+      { name: 'Wild Raspberry', color: '#A33952', svg: '<circle cx="19" cy="20" r="6" fill="#C93B5B"/><circle cx="29" cy="20" r="6" fill="#C93B5B"/><circle cx="24" cy="29" r="7" fill="#A33952"/><path d="M24 10l4 5h-8z" fill="#4F8A4B"/>' },
+      { name: 'Toasted Almond', color: '#C68B45', svg: '<path d="M24 8c8 7 11 16 11 22a11 11 0 1 1-22 0c0-6 3-15 11-22z" fill="#C68B45"/>' },
+      { name: 'Caramel Walnut', color: '#7A4824', svg: '<circle cx="19" cy="24" r="9" fill="#9E6234"/><circle cx="29" cy="24" r="9" fill="#7A4824"/>' },
+      { name: 'Fresh Strawberry', color: '#D13B4D', svg: '<path d="M24 39c-9-7-12-16-9-22 3-4 15-4 18 0 3 6 0 15-9 22z" fill="#D13B4D"/><path d="M18 14l6 4 6-4-3 5h-6z" fill="#4F8A4B"/>' },
+      { name: 'Cacao Pod', color: '#4B281B', svg: '<ellipse cx="24" cy="24" rx="11" ry="16" fill="#5C3222"/><path d="M24 9v30M18 13v22M30 13v22" stroke="#D2964B" stroke-width="2"/>' },
+    ];
+
+    const COCOA_BASES = [
+      { id: 'dark70', label: '70% Single-Origin Dark', pct: 70, color: '#3A1F16' },
+      { id: 'dark85', label: '85% Intense Madagascar', pct: 85, color: '#24120C' },
+      { id: 'milkCream', label: '45% Velvety Milk', pct: 45, color: '#6B3E26' },
+      { id: 'caramelGold', label: '38% Blonde Caramelized', pct: 38, color: '#C68B45' },
+      { id: 'rubyBerry', label: '47% Ruby Berry Cacao', pct: 47, color: '#A34358' },
+    ];
+
+    const SEAL_TYPES = [
+      { id: 'goldFoil', label: 'Gold Foil + Tamper Seal', badge: 'GOLD FOIL', days: 45 },
+      { id: 'waxRibbon', label: 'Artisan Wax & Ribbon Seal', badge: 'WAX SEAL', days: 30 },
+      { id: 'velvetGiftBox', label: 'Velvet Magnet Gift Box', badge: 'LUXURY BOX', days: 60 },
+      { id: 'airtightTin', label: 'Nitrogen-Flushed Tin', badge: 'AIRTIGHT TIN', days: 90 },
+    ];
+
+    const ORDER_STAGES = [
+      { label: 'Order Confirmed', pct: 14, hub: 'Atelier Order Desk', eta: 'Preparing batch' },
+      { label: 'Tempering & Molding', pct: 34, hub: '31.5°C Temper Kitchen', eta: 'Crafting fresh bar' },
+      { label: 'Foil Sealing & QA', pct: 56, hub: 'Hermetic Seal Station 2', eta: 'Tamper-seal verified' },
+      { label: 'Cold-Pack Dispatched', pct: 76, hub: 'Banjara Cold-Chain Hub', eta: '45 mins away' },
+      { label: 'Out for Delivery', pct: 90, hub: 'En Route (14.2°C Gel Pack)', eta: '15 mins away' },
+      { label: 'Delivered', pct: 100, hub: 'Delivered at Doorstep', eta: 'Completed' },
+    ];
+
+    function daysAgoIso(days) {
+      return new Date(Date.now() - days * 86400000).toISOString();
+    }
+
+    function defaultSharedState() {
+      return {
+        logoDataUrl: null,
+        reelsSoundEnabled: true,
+        reels: [
+          { id: 'reel-1', title: 'Silk Tempering at 31.5°C', subtitle: 'Single-origin 70% dark chocolate poured & tempered fresh.', fileName: 'reel_01_tempering.mp4', videoUrl: null, previewImg: '/assets/dark_bar.jpg', linkedProductId: 'prod-1', active: true },
+          { id: 'reel-2', title: 'Dubai Kunafa Pistachio Crunch', subtitle: 'Crispy golden kataifi & pistachio cream inside velvety milk chocolate.', fileName: 'reel_02_kunafa.mp4', videoUrl: null, previewImg: '/assets/kunafa_bar.jpg', linkedProductId: 'prod-kunafa', active: true },
+          { id: 'reel-3', title: 'Gold Foil & Wax Crest Sealing', subtitle: 'Hermetic tamper-evident foil wrapping for 60-day freshness.', fileName: 'reel_03_sealing.mp4', videoUrl: null, previewImg: '/assets/caramel_tin.jpg', linkedProductId: 'prod-5', active: true },
+        ],
+        products: [
+          { id: 'prod-kunafa', modelStyle: 'kunafa', name: 'Dubai Pistachio Kunafa Bar', subtitle: 'Crispy toasted kataifi • Iranian pistachio cream', desc: 'Signature viral bar filled with golden toasted kataifi kunafa and velvety roasted pistachio praline, sealed in gold foil.', cat: 'Signature Bars', cocoaId: 'milkCream', sealId: 'goldFoil', price: 499, mrp: 620, weight: 180, images: ['/assets/kunafa_bar.jpg', '/assets/hazelnut_bar.jpg'], videoUrl: null, videoName: null, rating: 5.0, reviews: 684, stock: 34, isNewArrival: true, available: true },
+          { id: 'prod-1', modelStyle: 'bar', name: 'Coorg 70% Single-Origin Bar', subtitle: 'Stone-ground 48 hrs • Gold foil sealed', desc: 'Slow-conched Indian cacao tempered for mirror gloss and finished with tamper-evident gold foil.', cat: 'Signature Bars', cocoaId: 'dark70', sealId: 'goldFoil', price: 295, mrp: 360, weight: 100, images: ['/assets/dark_bar.jpg', '/assets/truffle_box.jpg'], videoUrl: null, videoName: null, rating: 4.9, reviews: 412, stock: 42, isNewArrival: true, available: true },
+          { id: 'prod-2', modelStyle: 'hazelnut', name: 'Salted Hazelnut Praline Bar', subtitle: 'Piedmont crunch • Sea salt flakes', desc: '45% velvety milk chocolate layered with roasted Piedmont hazelnuts and flaky sea salt crystals.', cat: 'Signature Bars', cocoaId: 'milkCream', sealId: 'goldFoil', price: 340, mrp: 410, weight: 110, images: ['/assets/hazelnut_bar.jpg', '/assets/kunafa_bar.jpg'], videoUrl: null, videoName: null, rating: 4.8, reviews: 289, stock: 28, isNewArrival: false, available: true },
+          { id: 'prod-3', modelStyle: 'ruby', name: 'Ruby Berry & Rose Bark', subtitle: 'Freeze-dried berries • Wax ribbon seal', desc: 'Vibrant ruby cacao studded with tart raspberries, pistachios, and dried rose petals.', cat: 'Signature Bars', cocoaId: 'rubyBerry', sealId: 'waxRibbon', price: 420, mrp: 499, weight: 120, images: ['/assets/ruby_bark.jpg'], videoUrl: null, videoName: null, rating: 4.9, reviews: 196, stock: 19, isNewArrival: true, available: true },
+          { id: 'prod-4', modelStyle: 'truffle', name: 'Midnight Truffle Quartet (12 pcs)', subtitle: 'Velvet box • Dual airtight foil tray', desc: 'Twelve hand-rolled ganache truffles in dark espresso, cardamom, and burnt caramel inside a velvet box.', cat: 'Truffle Boxes', cocoaId: 'dark85', sealId: 'velvetGiftBox', price: 890, mrp: 1099, weight: 220, images: ['/assets/truffle_box.jpg', '/assets/caramel_tin.jpg'], videoUrl: null, videoName: null, rating: 5.0, reviews: 534, stock: 15, isNewArrival: true, available: true },
+          { id: 'prod-5', modelStyle: 'bar', name: 'Blonde Caramel Biscuit Hamper', subtitle: 'Nitrogen-flushed tins • Wax ribbon', desc: 'Caramelized blonde chocolate squares with brushed copper-gold tins and burgundy wax seal.', cat: 'Gift Hampers', cocoaId: 'caramelGold', sealId: 'airtightTin', price: 680, mrp: 799, weight: 200, images: ['/assets/caramel_tin.jpg'], videoUrl: null, videoName: null, rating: 4.7, reviews: 164, stock: 24, isNewArrival: false, available: true },
+        ],
+        orders: [
+          { id: 'ord-1', code: 'ORD-4019', customer: 'Kavya Sharma', phone: '+91 98480 22190', address: '42 Jubilee Hills Rd, Hyderabad', items: [{ productId: 'prod-kunafa', title: 'Dubai Pistachio Kunafa Bar', qty: 2, unitPrice: 499, imageSrc: '/assets/kunafa_bar.jpg' }], subtotal: 998, deliveryFee: 0, total: 998, stageIdx: 4, courierNote: 'Crossed Jubilee Hills Checkpost • Cold-Pack 14.1°C', sealCode: 'SEAL-GLD-4019', payMethod: 'Razorpay UPI', payId: 'pay_Rzp882194', createdAt: daysAgoIso(0) },
+          { id: 'ord-2', code: 'ORD-4018', customer: 'Rohan Reddy', phone: '+91 90001 44112', address: '18 Indiranagar 100ft Rd, Bengaluru', items: [{ productId: 'prod-1', title: 'Coorg 70% Single-Origin Bar', qty: 3, unitPrice: 295, imageSrc: '/assets/dark_bar.jpg' }], subtotal: 885, deliveryFee: 60, total: 945, stageIdx: 2, courierNote: 'Foil crimping & tamper seal QA passed', sealCode: 'SEAL-GLD-4018', payMethod: 'Razorpay Card', payId: 'pay_Rzp881402', createdAt: daysAgoIso(1) },
+          { id: 'ord-3', code: 'ORD-4017', customer: 'Meera Nair', phone: '+91 97001 55219', address: '14 Madhapur Hitech City, Hyderabad', items: [{ productId: 'prod-4', title: 'Midnight Truffle Quartet (12 pcs)', qty: 1, unitPrice: 890, imageSrc: '/assets/truffle_box.jpg' }, { productId: 'prod-3', title: 'Ruby Berry & Rose Bark', qty: 1, unitPrice: 420, imageSrc: '/assets/ruby_bark.jpg' }], subtotal: 1310, deliveryFee: 0, total: 1310, stageIdx: 5, courierNote: 'Delivered with verified velvet seal', sealCode: 'SEAL-VLV-4017', payMethod: 'Razorpay UPI', payId: 'pay_Rzp879011', createdAt: daysAgoIso(2) },
+        ],
+        tickets: [],
+        orderSeq: 4020,
+      };
+    }
+
+    const appMode = window.CHOCOLETTY_DEFAULT_MODE || 'user';
+    const storedCust = (() => {
+      try { return JSON.parse(localStorage.getItem('choco_customer_profile') || 'null'); } catch (_) { return null; }
+    })();
+    const guestVisitNum = (() => {
+      const n = parseInt(localStorage.getItem('choco_guest_visits') || '0', 10) + 1;
+      localStorage.setItem('choco_guest_visits', String(n));
+      return n;
+    })();
+    const storedAdminSess = (() => {
+      try { return JSON.parse(localStorage.getItem('choco_admin_session_v1') || 'null'); } catch (_) { return null; }
+    })();
+    const state = {
+      appMode,
+      adminToken: sessionStorage.getItem('choco_admin_token') || storedAdminSess?.token || null,
+      adminUsername: storedAdminSess?.username || 'admin',
+      adminDisplayName: storedAdminSess?.displayName || 'Admin',
+      adminLoginCount: storedAdminSess?.loginCount || 1,
+      adminAccounts: [],
+      adminAuthChecked: false,
+      customerProfile: storedCust,
+      guestVisitCount: guestVisitNum,
+      customerAuthMode: 'register', // 'register' | 'login'
+      userTab: 'home',
+      adminTab: 'dashboard',
+      searchQuery: '',
+      categoryFilter: 'ALL',
+      onlyNewArrivals: false,
+      wishlist: new Set(['prod-kunafa']),
+      cart: [],
+      loaderIdx: 0,
+      currentReelIdx: 0,
+      userAudioUnlocked: false,
+      adminOrderFilter: 'pending', // 'pending' | 'completed' | 'all'
+      acknowledgedOrderIds: new Set(),
+      minimizedOrderAlert: false,
+      highlightedOrderId: null,
+      editingProductId: null,
+      pendingGallery: [],
+      pendingProductVideo: null,
+      removeExistingProductVideo: false,
+      modalProductId: null,
+      modalMode: 'photo',
+      modalImgIdx: 0,
+      view3d: { yaw: 0.48, pitch: 0.38, zoom: 1.0, peel: 0.85, autoSpin: true },
+      razorpayMethod: 'UPI (GPay / PhonePe / Paytm)',
+      isOffline: false,
+      deferredInstallPrompt: null,
+      videoCacheStatus: '',
+      failedReelVideoIds: new Set(),
+      ...defaultSharedState(),
+    };
+
+    const OFFLINE_STATE_KEY = 'choco_offline_state_v1';
+    const OFFLINE_ORDERS_KEY = 'choco_offline_orders_v1';
+    const OFFLINE_ADMIN_AUTH_KEY = 'choco_admin_offline_auth_v1';
+    const OFFLINE_ADMIN_SESSION_KEY = 'choco_admin_session_v1';
+    const OFFLINE_ADMIN_DIRTY_KEY = 'choco_admin_dirty_v1';
+
+    window._embeddedBlobUrls = window._embeddedBlobUrls || {};
+    window._offlineIdbBlobUrls = window._offlineIdbBlobUrls || {};
+    const syncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('chocoletty_sync') : null;
+
+    function broadcastSyncUpdate() {
+      try {
+        if (syncChannel) syncChannel.postMessage({ type: 'STATE_UPDATED', ts: Date.now() });
+      } catch (_) {}
+    }
+
+    function dataUriToBlobUrl(dataUri) {
+      try {
+        const commaIdx = dataUri.indexOf(',');
+        if (commaIdx === -1) return dataUri;
+        const header = dataUri.slice(5, commaIdx);
+        const mime = header.split(';')[0] || 'application/octet-stream';
+        const b64 = dataUri.slice(commaIdx + 1);
+        const bin = atob(b64);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return URL.createObjectURL(new Blob([arr], { type: mime }));
+      } catch (_) {
+        return dataUri;
+      }
+    }
+
+    function resolveMediaUrl(url) {
+      if (!url) return url;
+      if (window._offlineIdbBlobUrls && window._offlineIdbBlobUrls[url]) {
+        return window._offlineIdbBlobUrls[url];
+      }
+      const canonical = (window.CHOCOLETTY_ASSET_ALIASES && window.CHOCOLETTY_ASSET_ALIASES[url]) || url;
+      if (window._embeddedBlobUrls && window._embeddedBlobUrls[canonical]) {
+        return window._embeddedBlobUrls[canonical];
+      }
+      if (window.CHOCOLETTY_EMBEDDED_ASSETS && window.CHOCOLETTY_EMBEDDED_ASSETS[canonical]) {
+        const val = window.CHOCOLETTY_EMBEDDED_ASSETS[canonical];
+        if (typeof val === 'string' && val.startsWith('data:video/')) {
+          const blobUrl = dataUriToBlobUrl(val);
+          window._embeddedBlobUrls[canonical] = blobUrl;
+          return blobUrl;
+        }
+        return val;
+      }
+      return url;
+    }
+
+    function applyEmbeddedAssetsToState() {
+      // Canonical URLs are preserved in state; resolveMediaUrl() maps embedded/IDB blobs at render time.
+    }
+
+    // IndexedDB store for large offline Admin uploads (videos & images)
+    function chocoIdbOpen() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) { reject(new Error('No IndexedDB')); return; }
+        const req = indexedDB.open('chocoletty_offline_db', 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('uploads')) {
+            db.createObjectStore('uploads', { keyPath: 'key' });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function saveOfflineBlob(key, file, pendingSync = true) {
+      const mimeType = file.type || (key.toLowerCase().endsWith('.mp4') ? 'video/mp4' : 'application/octet-stream');
+      try {
+        window._offlineIdbBlobUrls[key] = URL.createObjectURL(file);
+      } catch (_) {}
+      try {
+        if ('caches' in window) {
+          const isVid = mimeType.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(key);
+          const cName = isVid ? 'chocoletty-videos-v1' : 'chocoletty-offline-v2';
+          const cache = await caches.open(cName);
+          await cache.put(key, new Response(file, {
+            status: 200,
+            headers: {
+              'Content-Type': mimeType,
+              'Content-Length': String(file.size || 0),
+              'Accept-Ranges': 'bytes',
+            }
+          }));
+        }
+      } catch (_) {}
+      try {
+        const db = await chocoIdbOpen();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction('uploads', 'readwrite');
+          tx.objectStore('uploads').put({
+            key,
+            blob: file,
+            fileName: file.name || 'upload.bin',
+            mimeType,
+            pendingSync: !!pendingSync,
+            createdAt: Date.now(),
+          });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      } catch (_) {}
+    }
+
+    async function getAllOfflineUploads() {
+      try {
+        const db = await chocoIdbOpen();
+        return await new Promise((resolve) => {
+          const tx = db.transaction('uploads', 'readonly');
+          const req = tx.objectStore('uploads').getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        });
+      } catch (_) {
+        return [];
+      }
+    }
+
+    async function deleteOfflineUploadRecord(key) {
+      try {
+        const db = await chocoIdbOpen();
+        await new Promise((resolve) => {
+          const tx = db.transaction('uploads', 'readwrite');
+          tx.objectStore('uploads').delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      } catch (_) {}
+    }
+
+    async function hydrateOfflineBlobsFromIdb() {
+      const recs = await getAllOfflineUploads();
+      let added = false;
+      for (const r of recs) {
+        if (r && r.key && r.blob && !window._offlineIdbBlobUrls[r.key]) {
+          try {
+            window._offlineIdbBlobUrls[r.key] = URL.createObjectURL(r.blob);
+            added = true;
+          } catch (_) {}
+        }
+      }
+      if (added) {
+        state.failedReelVideoIds.clear();
+        renderLogo();
+        render();
+      }
+    }
+
+    async function hashAdminSecret(username, password) {
+      const raw = `${(username || '').trim().toLowerCase()}:${password || ''}`;
+      try {
+        if (window.crypto && window.crypto.subtle) {
+          const enc = new TextEncoder().encode(raw);
+          const buf = await window.crypto.subtle.digest('SHA-256', enc);
+          return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+        }
+      } catch (_) {}
+      let h = 5381;
+      for (let i = 0; i < raw.length; i++) h = ((h << 5) + h) ^ raw.charCodeAt(i);
+      return 'fb_' + (h >>> 0).toString(16);
+    }
+
+    function saveAdminSessionLocally() {
+      try {
+        if (state.adminToken) {
+          localStorage.setItem(OFFLINE_ADMIN_SESSION_KEY, JSON.stringify({
+            token: state.adminToken,
+            username: state.adminUsername,
+            displayName: state.adminDisplayName,
+            loginCount: state.adminLoginCount,
+          }));
+        } else {
+          localStorage.removeItem(OFFLINE_ADMIN_SESSION_KEY);
+        }
+      } catch (_) {}
+    }
+
+    async function saveOfflineAdminCredential(username, displayName, password, loginCount) {
+      try {
+        const map = JSON.parse(localStorage.getItem(OFFLINE_ADMIN_AUTH_KEY) || '{}');
+        const key = (username || '').trim().toLowerCase();
+        map[key] = {
+          username: (username || '').trim(),
+          displayName: displayName || username,
+          passHash: await hashAdminSecret(username, password),
+          loginCount: loginCount || 1,
+        };
+        localStorage.setItem(OFFLINE_ADMIN_AUTH_KEY, JSON.stringify(map));
+      } catch (_) {}
+    }
+
+    function requestSwVideoPrecache() {
+      if (window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:') return;
+      if (!('serviceWorker' in navigator)) return;
+      const urls = [];
+      if (state.logoDataUrl && state.logoDataUrl.startsWith('/uploads/')) urls.push(state.logoDataUrl);
+      (state.reels || []).forEach(r => { if (r.videoUrl && r.videoUrl.startsWith('/uploads/')) urls.push(r.videoUrl); });
+      (state.products || []).forEach(p => {
+        if (p.videoUrl && p.videoUrl.startsWith('/uploads/')) urls.push(p.videoUrl);
+        (p.images || []).forEach(img => { if (img && img.startsWith('/uploads/')) urls.push(img); });
+      });
+      if (!urls.length) return;
+      navigator.serviceWorker.ready.then((reg) => {
+        if (reg && reg.active) {
+          reg.active.postMessage({ type: 'CACHE_VIDEOS', urls });
+        }
+      }).catch(() => {});
+    }
+
+    function getQueuedOfflineOrders() {
+      try { return JSON.parse(localStorage.getItem(OFFLINE_ORDERS_KEY) || '[]'); } catch (_) { return []; }
+    }
+
+    function saveQueuedOfflineOrders(list) {
+      try { localStorage.setItem(OFFLINE_ORDERS_KEY, JSON.stringify(list)); } catch (_) {}
+    }
+
+    function saveCachedOfflineState() {
+      try {
+        localStorage.setItem(OFFLINE_STATE_KEY, JSON.stringify(sharedPayload()));
+      } catch (_) {}
+    }
+
+    function loadCachedOfflineState() {
+      try {
+        const source = window.CHOCOLETTY_EMBEDDED_STATE || JSON.parse(localStorage.getItem(OFFLINE_STATE_KEY) || 'null');
+        if (source && Array.isArray(source.products)) {
+          state.logoDataUrl = source.logoDataUrl || null;
+          state.reelsSoundEnabled = source.reelsSoundEnabled !== false;
+          state.reels = source.reels || state.reels;
+          state.products = source.products;
+          state.orders = source.orders || [];
+          state.tickets = source.tickets || [];
+          state.orderSeq = source.orderSeq || 4020;
+        }
+        const queued = getQueuedOfflineOrders();
+        if (queued.length) {
+          const existingIds = new Set(state.orders.map(o => o.id));
+          queued.forEach(q => { if (!existingIds.has(q.id)) state.orders.unshift(q); });
+        }
+      } catch (_) {}
+      applyEmbeddedAssetsToState();
+    }
+
+    async function flushOfflineOrders() {
+      if (window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:') return;
+      const queued = getQueuedOfflineOrders();
+      if (!queued.length) return;
+      const remaining = [];
+      for (const ord of queued) {
+        try {
+          const cleanOrd = { ...ord };
+          delete cleanOrd.offlinePending;
+          const res = await fetch('/api/orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cleanOrd),
+          });
+          if (!res.ok) remaining.push(ord);
+        } catch (_) {
+          remaining.push(ord);
+        }
+      }
+      saveQueuedOfflineOrders(remaining);
+      if (remaining.length < queued.length) {
+        showToast('Synced offline order(s) to Chocoletty server!');
+        updateOfflineBanner();
+      }
+    }
+
+    function updateOfflineBanner() {
+      const el = document.getElementById('offlineBanner');
+      if (!el) return;
+      const queuedCount = getQueuedOfflineOrders().length;
+      const adminDirty = localStorage.getItem(OFFLINE_ADMIN_DIRTY_KEY) === '1';
+      const isBundle = !!window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:';
+      if (!state.isOffline && !isBundle && queuedCount === 0 && !adminDirty) {
+        el.classList.add('hidden');
+        return;
+      }
+      el.classList.remove('hidden');
+      if (isBundle) {
+        el.innerHTML = `
+          <div class="flex items-center gap-2 font-bold">
+            <span>🍫</span>
+            <span><strong>Offline Portable Catalog Mode</strong> — Viewing saved chocolates &amp; videos without internet or server.${queuedCount ? ` (${queuedCount} order saved locally)` : ''}</span>
+          </div>
+          <span class="text-[11px] font-semibold opacity-80">Works anywhere offline</span>
+        `;
+      } else if (state.isOffline) {
+        el.innerHTML = `
+          <div class="flex items-center gap-2 font-bold">
+            <span>📡</span>
+            <span><strong>Offline Mode</strong> — Server or internet unreachable. Showing saved chocolates &amp; videos${adminDirty ? ' (Offline Admin changes pending sync)' : ''}${queuedCount ? ` (${queuedCount} order queued)` : ''}.</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="syncLoad(true)" class="px-3 py-1 rounded-lg bg-[#2B1710] text-white font-bold">Retry Connect</button>
+          </div>
+        `;
+      } else if (adminDirty || queuedCount > 0) {
+        const needsOnlineLogin = adminDirty && (!state.adminToken || state.adminToken.startsWith('offline-'));
+        el.innerHTML = `
+          <div class="flex items-center gap-2 font-bold">
+            <span>⏳</span>
+            <span>${adminDirty ? 'Offline Admin videos/changes ready to sync.' : ''} ${queuedCount ? `${queuedCount} offline order(s) waiting to sync.` : ''}</span>
+          </div>
+          <div class="flex items-center gap-2">
+            ${needsOnlineLogin ? `<a href="/admin" class="px-3 py-1 rounded-lg bg-[#2B1710] text-white font-bold">Sign In to Admin to Sync</a>` : `<button onclick="flushOfflineOrders(); flushOfflineAdminChanges();" class="px-3 py-1 rounded-lg bg-[#2B1710] text-white font-bold">Sync Now</button>`}
+          </div>
+        `;
+      }
+    }
+
+    function triggerPwaInstall() {
+      if (state.deferredInstallPrompt) {
+        state.deferredInstallPrompt.prompt();
+        state.deferredInstallPrompt.userChoice.finally(() => {
+          state.deferredInstallPrompt = null;
+          render();
+        });
+      } else {
+        showToast('Tip: Use browser Menu (⋮) → "Install App" or "Add to Home Screen" for 1-tap offline access!');
+      }
+    }
+
+    const byId = (arr, id) => arr.find(x => x.id === id);
+    const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
+    const discPct = p => (p.mrp > p.price ? Math.round(((p.mrp - p.price) / p.mrp) * 100) : 0);
+
+    function sharedPayload() {
+      return {
+        logoDataUrl: state.logoDataUrl,
+        reelsSoundEnabled: state.reelsSoundEnabled,
+        reels: state.reels,
+        products: state.products,
+        orders: state.orders,
+        tickets: state.tickets,
+        orderSeq: state.orderSeq,
+      };
+    }
+
+    function playOrderAlertChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        [587.33, 880, 1174.66].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + i * 0.11);
+          gain.gain.setValueAtTime(0.14, now + i * 0.11);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.11 + 0.25);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + i * 0.11);
+          osc.stop(now + i * 0.11 + 0.26);
+        });
+      } catch (_) {}
+    }
+
+    function getUnacknowledgedPendingOrders() {
+      return state.orders.filter(
+        o => o.stageIdx < ORDER_STAGES.length - 1 && !state.acknowledgedOrderIds.has(o.id)
+      );
+    }
+
+    function checkAdminOrderAlert(forcePopup = false) {
+      if (state.appMode !== 'admin' || !state.adminToken) {
+        document.getElementById('adminBlinkingPill').classList.add('hidden');
+        document.getElementById('adminOrderAlertModal').classList.add('hidden');
+        return;
+      }
+      const unacked = getUnacknowledgedPendingOrders();
+      const pill = document.getElementById('adminBlinkingPill');
+      const pillTxt = document.getElementById('adminBlinkingPillText');
+
+      if (!unacked.length) {
+        pill.classList.add('hidden');
+        return;
+      }
+
+      pillTxt.textContent = `${unacked.length} NEW / PENDING ORDER${unacked.length > 1 ? 'S' : ''} • TAP TO OPEN`;
+      pill.classList.remove('hidden');
+
+      if (forcePopup || !state.minimizedOrderAlert) {
+        openAdminOrderAlert(false);
+      }
+    }
+
+    function openAdminOrderAlert(fromPill = false) {
+      const unacked = getUnacknowledgedPendingOrders();
+      const targetList = unacked.length
+        ? unacked
+        : state.orders.filter(o => o.stageIdx < ORDER_STAGES.length - 1);
+      if (!targetList.length) return;
+
+      const latest = targetList[0];
+      if (fromPill) state.minimizedOrderAlert = false;
+      playOrderAlertChime();
+
+      document.getElementById('adminOrderAlertBody').innerHTML = `
+        <div class="rounded-3xl p-5 sm:p-6 text-white border-4 space-y-4 anim-order-blink" style="background: linear-gradient(145deg, #4B1320 0%, #24120C 85%);">
+          <div class="flex items-center justify-between gap-2">
+            <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-black bg-[#D9385A] text-white">
+              <span class="w-2.5 h-2.5 rounded-full bg-white anim-dot-blink"></span>
+              LIVE ORDER ALERT (${targetList.length} Pending)
+            </span>
+            <button onclick="minimizeAdminOrderAlert()" class="px-2.5 py-1 rounded-full text-xs font-bold bg-white/15 hover:bg-white/25">Minimize</button>
+          </div>
+
+          <div class="space-y-1">
+            <div class="text-2xl font-black text-[#F3D49C]">${latest.code} • ${inr(latest.total)}</div>
+            <div class="text-xs font-bold">${latest.customer} (${latest.phone})</div>
+            <div class="text-xs opacity-85">${latest.address}</div>
+          </div>
+
+          <div class="p-3 rounded-2xl bg-black/35 border border-[#F3D49C]/35 space-y-1.5">
+            ${(latest.items || []).map(i => `
+              <div class="flex items-center justify-between text-xs font-bold">
+                <span>• ${i.qty}x ${i.title}</span>
+                <span class="text-[#F3D49C]">${inr((i.unitPrice || latest.total) * i.qty)}</span>
+              </div>
+            `).join('')}
+            <div class="text-xs pt-1 border-t border-white/15 text-[#8CF0B6] font-bold">
+              ${latest.payMethod} • ${latest.sealCode}
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <button onclick="viewAlertedOrder('${latest.id}')" class="flex-1 text-xs font-black px-4 py-3.5 rounded-xl" style="background:#F3D49C; color:#2B1710;">Open Order &amp; Live Map →</button>
+            <button onclick="minimizeAdminOrderAlert()" class="text-xs font-bold px-4 py-3.5 rounded-xl bg-white/15 border border-white/25">Keep Blinking</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('adminOrderAlertModal').classList.remove('hidden');
+    }
+
+    function minimizeAdminOrderAlert() {
+      state.minimizedOrderAlert = true;
+      document.getElementById('adminOrderAlertModal').classList.add('hidden');
+      checkAdminOrderAlert(false);
+    }
+
+    function viewAlertedOrder(orderId) {
+      state.acknowledgedOrderIds.add(orderId);
+      state.highlightedOrderId = orderId;
+      state.minimizedOrderAlert = false;
+      state.adminTab = 'orders';
+      state.adminOrderFilter = 'pending';
+      document.getElementById('adminOrderAlertModal').classList.add('hidden');
+      render();
+      checkAdminOrderAlert(false);
+    }
+
+    async function verifyAdminSession() {
+      if (state.appMode !== 'admin') return;
+      if (!state.adminToken) {
+        state.adminAuthChecked = true;
+        render();
+        return;
+      }
+      if (window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:') {
+        state.adminAuthChecked = true;
+        render();
+        return;
+      }
+      if (state.adminToken.startsWith('offline-')) {
+        state.adminAuthChecked = true;
+        render();
+        return;
+      }
+      try {
+        const res = await fetch('/api/admin/verify', {
+          headers: { 'X-Admin-Token': state.adminToken },
+        });
+        if (res.status === 401 || res.status === 403) {
+          state.adminToken = null;
+          sessionStorage.removeItem('choco_admin_token');
+          saveAdminSessionLocally();
+        } else if (res.ok) {
+          const v = await res.json();
+          state.adminUsername = v.username || 'admin';
+          state.adminDisplayName = v.displayName || v.username || 'Admin';
+          state.adminLoginCount = v.loginCount || 1;
+          saveAdminSessionLocally();
+          await loadAdminAccounts();
+          await flushOfflineAdminChanges();
+        }
+      } catch (_) {
+        state.isOffline = true;
+        updateOfflineBanner();
+      }
+      state.adminAuthChecked = true;
+      render();
+      if (state.adminToken) checkAdminOrderAlert(true);
+    }
+
+    async function loadAdminAccounts() {
+      if (!state.adminToken || state.adminToken.startsWith('offline-')) return;
+      try {
+        const res = await fetch('/api/admin/accounts', {
+          headers: { 'X-Admin-Token': state.adminToken },
+        });
+        if (res.ok) state.adminAccounts = await res.json();
+      } catch (_) {}
+    }
+
+    async function adminLogin(e) {
+      e.preventDefault();
+      const un = document.getElementById('adminUserInput').value.trim();
+      const pw = document.getElementById('adminPassInput').value;
+      try {
+        if (window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:') {
+          throw new Error('Offline bundle');
+        }
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: un, password: pw }),
+        });
+        if (!res.ok) {
+          showToast('Wrong Username or Password! Try again.');
+          return;
+        }
+        const data = await res.json();
+        state.adminToken = data.token;
+        state.adminUsername = data.username || un;
+        state.adminDisplayName = data.displayName || data.username || un;
+        state.adminLoginCount = data.loginCount || 1;
+        state.isOffline = false;
+        sessionStorage.setItem('choco_admin_token', data.token);
+        saveAdminSessionLocally();
+        await saveOfflineAdminCredential(state.adminUsername, state.adminDisplayName, pw, state.adminLoginCount);
+        state.adminAuthChecked = true;
+        state.minimizedOrderAlert = false;
+        await loadAdminAccounts();
+        await flushOfflineAdminChanges();
+        const greet = state.adminLoginCount <= 1
+          ? `Hi, ${state.adminDisplayName}!`
+          : `Welcome Back, ${state.adminDisplayName}!`;
+        showToast(greet);
+        render();
+        checkAdminOrderAlert(true);
+      } catch (_) {
+        // Offline Admin login using cached credential hash from prior online sign-in
+        let matched = null;
+        try {
+          const map = JSON.parse(localStorage.getItem(OFFLINE_ADMIN_AUTH_KEY) || '{}');
+          const rec = map[un.toLowerCase()];
+          if (rec && rec.passHash === await hashAdminSecret(un, pw)) {
+            matched = rec;
+          }
+        } catch (_) {}
+        if (!matched) {
+          showToast('Offline: Sign in once while online to unlock Offline Admin on this device.');
+          return;
+        }
+        state.adminToken = 'offline-' + Date.now();
+        state.adminUsername = matched.username;
+        state.adminDisplayName = matched.displayName || matched.username;
+        state.adminLoginCount = (matched.loginCount || 1) + 1;
+        state.isOffline = true;
+        sessionStorage.setItem('choco_admin_token', state.adminToken);
+        saveAdminSessionLocally();
+        state.adminAuthChecked = true;
+        showToast(`Offline Admin Mode: Hi, ${state.adminDisplayName}! Uploads save locally & sync later.`);
+        updateOfflineBanner();
+        render();
+      }
+    }
+
+    async function adminLogout() {
+      if (state.adminToken && !state.adminToken.startsWith('offline-')) {
+        await fetch('/api/admin/logout', {
+          method: 'POST',
+          headers: { 'X-Admin-Token': state.adminToken },
+        }).catch(() => {});
+      }
+      state.adminToken = null;
+      sessionStorage.removeItem('choco_admin_token');
+      saveAdminSessionLocally();
+      showToast('Logged out of Admin Panel');
+      render();
+    }
+
+    async function createNewAdminAccount(e) {
+      e.preventDefault();
+      const displayName = document.getElementById('newAccName').value.trim();
+      const username = document.getElementById('newAccUser').value.trim();
+      const password = document.getElementById('newAccPass').value.trim();
+      const res = await fetch('/api/admin/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Token': state.adminToken },
+        body: JSON.stringify({ displayName, username, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Could not create account');
+        return;
+      }
+      document.getElementById('newAccName').value = '';
+      document.getElementById('newAccUser').value = '';
+      document.getElementById('newAccPass').value = '';
+      await loadAdminAccounts();
+      showToast(`Created account for ${displayName}!`);
+      render();
+    }
+
+    async function deleteAdminAccount(username) {
+      const res = await fetch('/api/admin/accounts?username=' + encodeURIComponent(username), {
+        method: 'DELETE',
+        headers: { 'X-Admin-Token': state.adminToken },
+      });
+      if (res.ok) {
+        await loadAdminAccounts();
+        showToast(`Removed account ${username}`);
+        render();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showToast(d.error || 'Cannot remove account');
+      }
+    }
+
+    async function changeAdminPassword(e) {
+      e.preventDefault();
+      const nDisplay = document.getElementById('newAdminDisplay').value.trim();
+      const nUser = document.getElementById('newAdminUser').value.trim();
+      const npw = document.getElementById('newAdminPw').value.trim();
+      if (nUser.length < 3) { showToast('Username must be 3+ characters'); return; }
+      if (npw && npw.length < 4) { showToast('Password must be 4+ characters'); return; }
+      const res = await fetch('/api/admin/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Token': state.adminToken },
+        body: JSON.stringify({ newDisplayName: nDisplay, newUsername: nUser, newPassword: npw }),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        state.adminUsername = d.username || nUser;
+        state.adminDisplayName = d.displayName || nDisplay;
+        document.getElementById('newAdminPw').value = '';
+        await loadAdminAccounts();
+        showToast('Admin profile & credentials updated!');
+        render();
+      } else {
+        showToast('Failed to update credentials');
+      }
+    }
+
+    function openCustomerAuthModal(mode = 'register') {
+      state.customerAuthMode = mode;
+      renderCustomerAuthModal();
+      document.getElementById('customerAuthModal').classList.remove('hidden');
+    }
+
+    function renderCustomerAuthModal() {
+      const isReg = state.customerAuthMode === 'register';
+      document.getElementById('customerAuthBody').innerHTML = `
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-extrabold">${isReg ? 'Create Your Chocoletty Account' : 'Sign In to Your Account'}</h2>
+          <button onclick="document.getElementById('customerAuthModal').classList.add('hidden')" class="text-xs font-bold px-2.5 py-1 rounded-lg border border-[var(--border)]">✕</button>
+        </div>
+        <div class="inline-flex rounded-xl border border-[var(--border)] p-1 bg-[var(--content)] w-full">
+          <button type="button" onclick="state.customerAuthMode='register'; renderCustomerAuthModal();" class="flex-1 text-xs font-bold py-1.5 rounded-lg ${isReg ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : ''}">Create Account</button>
+          <button type="button" onclick="state.customerAuthMode='login'; renderCustomerAuthModal();" class="flex-1 text-xs font-bold py-1.5 rounded-lg ${!isReg ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : ''}">Sign In</button>
+        </div>
+        <form onsubmit="submitCustomerAuth(event)" class="space-y-3">
+          ${isReg ? `<input id="custAuthName" required placeholder="Your Full Name" class="w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />` : ''}
+          <input id="custAuthPhone" required placeholder="Phone Number" class="w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+          <input id="custAuthPass" type="password" required minlength="4" placeholder="Password (min 4 chars)" class="w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+          <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">${isReg ? 'Create Account & Continue' : 'Sign In'}</button>
+        </form>
+      `;
+    }
+
+    async function submitCustomerAuth(e) {
+      e.preventDefault();
+      const isReg = state.customerAuthMode === 'register';
+      const phone = document.getElementById('custAuthPhone').value.trim();
+      const password = document.getElementById('custAuthPass').value;
+      const payload = isReg
+        ? { name: document.getElementById('custAuthName').value.trim(), phone, password }
+        : { phone, password };
+      const res = await fetch(isReg ? '/api/customer/register' : '/api/customer/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Authentication failed');
+        return;
+      }
+      state.customerProfile = { name: data.name, phone: data.phone, loginCount: data.loginCount };
+      localStorage.setItem('choco_customer_profile', JSON.stringify(state.customerProfile));
+      document.getElementById('customerAuthModal').classList.add('hidden');
+      const greet = data.loginCount <= 1 ? `Hi, ${data.name}!` : `Welcome Back, ${data.name}!`;
+      showToast(greet);
+      render();
+    }
+
+    function logoutCustomer() {
+      state.customerProfile = null;
+      localStorage.removeItem('choco_customer_profile');
+      render();
+    }
+
+    function replaceMediaReferenceInState(oldUrl, newUrl) {
+      if (!oldUrl || !newUrl || oldUrl === newUrl) return;
+      if (state.logoDataUrl === oldUrl) state.logoDataUrl = newUrl;
+      (state.reels || []).forEach(r => {
+        if (r.videoUrl === oldUrl) r.videoUrl = newUrl;
+        if (r.previewImg === oldUrl) r.previewImg = newUrl;
+      });
+      (state.products || []).forEach(p => {
+        if (p.videoUrl === oldUrl) p.videoUrl = newUrl;
+        if (Array.isArray(p.images)) {
+          p.images = p.images.map(u => (u === oldUrl ? newUrl : u));
+        }
+      });
+    }
+
+    async function flushOfflineAdminChanges() {
+      if (window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:') return;
+      if (!state.adminToken || state.adminToken.startsWith('offline-')) return;
+      const isDirty = localStorage.getItem(OFFLINE_ADMIN_DIRTY_KEY) === '1';
+      const uploads = await getAllOfflineUploads();
+      const pending = uploads.filter(u => u && u.pendingSync && u.blob);
+      if (!isDirty && !pending.length) return;
+
+      try {
+        for (const rec of pending) {
+          const res = await fetch('/api/upload?filename=' + encodeURIComponent(rec.fileName || 'upload.mp4'), {
+            method: 'POST',
+            headers: {
+              'Content-Type': rec.mimeType || 'application/octet-stream',
+              'X-Admin-Token': state.adminToken,
+            },
+            body: rec.blob,
+          });
+          if (!res.ok) return;
+          const up = await res.json();
+          replaceMediaReferenceInState(rec.key, up.url);
+          await saveOfflineBlob(up.url, rec.blob, false);
+          await deleteOfflineUploadRecord(rec.key);
+        }
+
+        const saveRes = await fetch('/api/admin/state', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Admin-Token': state.adminToken,
+          },
+          body: JSON.stringify(sharedPayload()),
+        });
+        if (saveRes.ok) {
+          localStorage.removeItem(OFFLINE_ADMIN_DIRTY_KEY);
+          saveCachedOfflineState();
+          broadcastSyncUpdate();
+          requestSwVideoPrecache();
+          updateOfflineBanner();
+          showToast('Offline Admin videos & changes synced to live server!');
+          render();
+        }
+      } catch (_) {}
+    }
+
+    async function adminSyncSave() {
+      if (!state.adminToken) {
+        showToast('Admin login required');
+        return;
+      }
+      saveCachedOfflineState();
+      broadcastSyncUpdate();
+
+      if (window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:' || state.adminToken.startsWith('offline-')) {
+        localStorage.setItem(OFFLINE_ADMIN_DIRTY_KEY, '1');
+        updateOfflineBanner();
+        showToast('Saved offline! Visible in User Portal now.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/admin/state', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Admin-Token': state.adminToken,
+          },
+          body: JSON.stringify(sharedPayload()),
+        });
+        if (res.status === 401) {
+          state.adminToken = null;
+          sessionStorage.removeItem('choco_admin_token');
+          saveAdminSessionLocally();
+          localStorage.setItem(OFFLINE_ADMIN_DIRTY_KEY, '1');
+          showToast('Admin session expired — changes kept locally, please sign in again.');
+          render();
+          return;
+        }
+        if (!res.ok) throw new Error('Save failed');
+        localStorage.removeItem(OFFLINE_ADMIN_DIRTY_KEY);
+        requestSwVideoPrecache();
+        updateOfflineBanner();
+      } catch (_) {
+        state.isOffline = true;
+        localStorage.setItem(OFFLINE_ADMIN_DIRTY_KEY, '1');
+        updateOfflineBanner();
+        showToast('Offline: Saved locally! Visible in User Portal & auto-syncs when online.');
+      }
+    }
+
+    async function syncLoad(initial = false) {
+      if (window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:') {
+        state.isOffline = true;
+        updateOfflineBanner();
+        return;
+      }
+      if (localStorage.getItem(OFFLINE_ADMIN_DIRTY_KEY) === '1') {
+        if (state.adminToken && !state.adminToken.startsWith('offline-')) {
+          await flushOfflineAdminChanges();
+        }
+        if (localStorage.getItem(OFFLINE_ADMIN_DIRTY_KEY) === '1') {
+          updateOfflineBanner();
+          return;
+        }
+      }
+      try {
+        const res = await fetch('/api/state', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        state.isOffline = false;
+        if (!data || !Array.isArray(data.products)) {
+          if (initial) {
+            await fetch('/api/state', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(sharedPayload()),
+            });
+          }
+          updateOfflineBanner();
+          return;
+        }
+        const reelsChanged = JSON.stringify(data.reels) !== JSON.stringify(state.reels);
+        const stateChanged =
+          data.logoDataUrl !== state.logoDataUrl ||
+          data.reelsSoundEnabled !== state.reelsSoundEnabled ||
+          reelsChanged ||
+          JSON.stringify(data.products) !== JSON.stringify(state.products) ||
+          JSON.stringify(data.orders) !== JSON.stringify(state.orders) ||
+          JSON.stringify(data.tickets) !== JSON.stringify(state.tickets);
+
+        if (stateChanged || initial) {
+          const prevOrderIds = new Set(state.orders.map(o => o.id));
+          state.logoDataUrl = data.logoDataUrl || null;
+          state.reelsSoundEnabled = data.reelsSoundEnabled !== false;
+          state.reels = data.reels;
+          state.products = data.products;
+          state.orders = data.orders || [];
+          state.tickets = data.tickets || [];
+          state.orderSeq = data.orderSeq || 4020;
+          state.failedReelVideoIds.clear();
+          saveCachedOfflineState();
+          requestSwVideoPrecache();
+          const queued = getQueuedOfflineOrders();
+          if (queued.length) {
+            const ids = new Set(state.orders.map(o => o.id));
+            queued.forEach(q => { if (!ids.has(q.id)) state.orders.unshift(q); });
+          }
+          const arrivedNewOrder = !initial && state.orders.some(o => !prevOrderIds.has(o.id));
+          if (arrivedNewOrder) state.minimizedOrderAlert = false;
+          if (reelsChanged && !initial) state.currentReelIdx = 0;
+          renderLogo();
+          if (initial || (!document.getElementById('reelVideoPlayer') || reelsChanged || arrivedNewOrder || state.appMode === 'admin')) {
+            render();
+          }
+          if (state.appMode === 'admin' && state.adminToken) {
+            checkAdminOrderAlert(arrivedNewOrder);
+          }
+        } else {
+          saveCachedOfflineState();
+          if (initial) requestSwVideoPrecache();
+        }
+        flushOfflineOrders();
+        updateOfflineBanner();
+      } catch (err) {
+        state.isOffline = true;
+        updateOfflineBanner();
+      }
+    }
+
+    async function uploadFileToServer(file) {
+      const safeName = (file.name || 'upload.bin').replace(/[^a-zA-Z0-9._-]/g, '_');
+      const saveOfflineFallback = async () => {
+        const offlineUrl = `/uploads/offline_${Date.now()}_${safeName}`;
+        await saveOfflineBlob(offlineUrl, file, true);
+        localStorage.setItem(OFFLINE_ADMIN_DIRTY_KEY, '1');
+        updateOfflineBanner();
+        return { url: offlineUrl, fileName: file.name, offline: true };
+      };
+
+      if (window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:' || (state.adminToken && state.adminToken.startsWith('offline-'))) {
+        return await saveOfflineFallback();
+      }
+
+      try {
+        const res = await fetch('/api/upload?filename=' + encodeURIComponent(file.name), {
+          method: 'POST',
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-Admin-Token': state.adminToken || '',
+          },
+          body: file,
+        });
+        if (!res.ok) throw new Error('Upload failed');
+        const up = await res.json();
+        await saveOfflineBlob(up.url, file, false);
+        return up;
+      } catch (_) {
+        state.isOffline = true;
+        return await saveOfflineFallback();
+      }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function quickTransition(fn) {
+      const item = FRUITS_AND_NUTS[state.loaderIdx % FRUITS_AND_NUTS.length];
+      state.loaderIdx++;
+      const overlay = document.getElementById('fruitNutLoader');
+      const card = document.getElementById('fruitNutLoaderCard');
+      card.innerHTML = `
+        <div class="w-12 h-12 rounded-full flex items-center justify-center anim-spin-fast" style="background:${item.color}22; border:2px solid ${item.color};">
+          <svg viewBox="0 0 48 48" class="w-8 h-8">${item.svg}</svg>
+        </div>
+        <div class="text-xs font-extrabold" style="color:${item.color};">${item.name}</div>
+      `;
+      overlay.classList.remove('hidden');
+      setTimeout(() => {
+        overlay.classList.add('hidden');
+        if (fn) fn();
+      }, 480);
+    }
+
+    async function handleLogoUpload(input) {
+      const file = input.files[0];
+      if (!file) return;
+      showToast('Uploading brand logo...');
+      const uploaded = await uploadFileToServer(file);
+      state.logoDataUrl = uploaded.url;
+      await adminSyncSave();
+      renderLogo();
+      render();
+      showToast('Logo saved on server!');
+    }
+
+    function renderLogo() {
+      const box = document.getElementById('brandLogoBox');
+      box.innerHTML = state.logoDataUrl
+        ? `<img src="${resolveMediaUrl(state.logoDataUrl)}" alt="Brand Logo" class="w-full h-full object-cover" />`
+        : `<span class="text-xs font-bold text-[var(--muted-foreground)]">CT</span>`;
+    }
+
+    function setTab(tab) {
+      if (state.appMode === 'user') state.userTab = tab;
+      else state.adminTab = tab;
+      render();
+    }
+
+    // Reels sequential auto-play
+    function startReelsTimerIfNeeded() {
+      clearTimeout(window._reelAutoTimer);
+      const activeReels = state.reels.filter(r => r.active);
+      if (state.appMode !== 'user' || state.userTab !== 'home' || !activeReels.length) return;
+      const cur = activeReels[state.currentReelIdx % activeReels.length];
+      if (cur.videoUrl) {
+        const vid = document.getElementById('reelVideoPlayer');
+        if (vid) {
+          vid.muted = !(state.userAudioUnlocked && state.reelsSoundEnabled);
+          const p = vid.play();
+          if (p && p.catch) {
+            p.catch(() => {
+              vid.muted = true;
+              vid.play().catch(() => {});
+            });
+          }
+        }
+      } else {
+        window._reelAutoTimer = setTimeout(() => nextReel(), 4500);
+      }
+    }
+
+    function nextReel() {
+      const activeReels = state.reels.filter(r => r.active);
+      if (!activeReels.length) return;
+      state.currentReelIdx = (state.currentReelIdx + 1) % activeReels.length;
+      render();
+    }
+
+    function prevReel() {
+      const activeReels = state.reels.filter(r => r.active);
+      if (!activeReels.length) return;
+      state.currentReelIdx = (state.currentReelIdx - 1 + activeReels.length) % activeReels.length;
+      render();
+    }
+
+    async function toggleReelsSound() {
+      state.userAudioUnlocked = true;
+      state.reelsSoundEnabled = !state.reelsSoundEnabled;
+      const vid = document.getElementById('reelVideoPlayer');
+      if (vid) {
+        vid.muted = !state.reelsSoundEnabled;
+        if (!vid.muted) { vid.volume = 0.95; vid.play().catch(() => {}); }
+      }
+      if (state.appMode === 'admin' && state.adminToken) await adminSyncSave();
+      render();
+    }
+
+    function unlockReelAudio() {
+      state.userAudioUnlocked = true;
+      state.reelsSoundEnabled = true;
+      const vid = document.getElementById('reelVideoPlayer');
+      if (vid) {
+        vid.muted = false;
+        vid.volume = 0.95;
+        vid.play().catch(() => {});
+      }
+      render();
+    }
+
+    async function handleAdminReelsUpload(input) {
+      const files = Array.from(input.files || []);
+      if (!files.length) return;
+      const linkedSelect = document.getElementById('reelLinkedProd');
+      const linkedProductId = linkedSelect ? linkedSelect.value : (state.products[0]?.id || 'prod-kunafa');
+      try {
+        let anyOffline = false;
+        for (let i = 0; i < files.length; i++) {
+          const mb = (files[i].size / (1024 * 1024)).toFixed(1);
+          showToast(`Saving "${files[i].name}" (${mb} MB)...`);
+          const up = await uploadFileToServer(files[i]);
+          if (up.offline) anyOffline = true;
+          state.reels.unshift({
+            id: 'reel-' + Date.now() + '-' + i,
+            title: files[i].name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' '),
+            subtitle: 'Tap to inspect & book this featured chocolate',
+            fileName: up.fileName,
+            videoUrl: up.url,
+            previewImg: STUDIO_IMAGES[i % STUDIO_IMAGES.length].src,
+            linkedProductId,
+            active: true,
+          });
+        }
+        state.failedReelVideoIds.clear();
+        await adminSyncSave();
+        showToast(anyOffline ? 'Video saved offline! Playing in User Portal & will sync when online.' : 'Video live! Playing #1 on Storefront now.');
+        render();
+      } catch (err) {
+        showToast('Video upload failed — please retry on stable connection.');
+      }
+    }
+
+    async function handleProductMultiImages(input) {
+      const files = Array.from(input.files || []);
+      if (!files.length) return;
+      showToast(`Uploading ${files.length} product image(s)...`);
+      state.pendingGallery = [];
+      for (const file of files) {
+        const up = await uploadFileToServer(file);
+        state.pendingGallery.push(up.url);
+      }
+      const box = document.getElementById('adminGalleryPreview');
+      if (box) box.innerHTML = state.pendingGallery.map(src => `<img src="${resolveMediaUrl(src)}" class="w-12 h-12 rounded-lg object-cover border border-[var(--border)]" />`).join('');
+      showToast('Images uploaded!');
+    }
+
+    function updateProductVideoAreaDOM() {
+      const wrap = document.getElementById('prodVideoWrap');
+      if (!wrap) return;
+      const ed = state.editingProductId ? byId(state.products, state.editingProductId) : null;
+      const label = state.removeExistingProductVideo
+        ? 'Video removed (click Save Product)'
+        : (state.pendingProductVideo ? state.pendingProductVideo.name : (ed?.videoName || 'No product video uploaded'));
+      const hasVideo = !state.removeExistingProductVideo && (state.pendingProductVideo || ed?.videoUrl);
+      wrap.innerHTML = `
+        <span id="prodVideoLabel" class="text-xs text-[var(--muted-foreground)]">${label}</span>
+        ${hasVideo ? `<button type="button" onclick="clearFormProductVideo()" class="text-xs font-bold px-2.5 py-1 rounded-lg border border-[var(--border)] text-[var(--error)] bg-[var(--card)]">Remove Video ✕</button>` : ''}
+      `;
+    }
+
+    async function handleProductVideoUpload(input) {
+      const file = input.files[0];
+      if (!file) return;
+      showToast('Uploading product video...');
+      const up = await uploadFileToServer(file);
+      state.pendingProductVideo = { url: up.url, name: up.fileName };
+      state.removeExistingProductVideo = false;
+      updateProductVideoAreaDOM();
+      showToast(`Product video uploaded: ${up.fileName}`);
+    }
+
+    function clearFormProductVideo() {
+      state.pendingProductVideo = null;
+      state.removeExistingProductVideo = true;
+      updateProductVideoAreaDOM();
+      showToast('Product video removed from form.');
+    }
+
+    async function saveAdminProduct(e) {
+      e.preventDefault();
+      const name = document.getElementById('pName').value.trim();
+      const subtitle = document.getElementById('pSub').value.trim();
+      const desc = document.getElementById('pDesc').value.trim();
+      const cat = document.getElementById('pCat').value;
+      const cocoaId = document.getElementById('pCocoa').value;
+      const sealId = document.getElementById('pSeal').value;
+      const modelStyle = document.getElementById('pModelStyle').value;
+      const price = parseFloat(document.getElementById('pPrice').value) || 350;
+      const mrp = Math.max(price, parseFloat(document.getElementById('pMrp').value) || price + 80);
+      const weight = parseInt(document.getElementById('pWeight').value, 10) || 120;
+      const stock = parseInt(document.getElementById('pStock').value, 10) || 25;
+      const studioImg = document.getElementById('pStudioImg').value;
+      const isNew = document.getElementById('pNewArrival').checked;
+
+      const existing = state.editingProductId ? byId(state.products, state.editingProductId) : null;
+      const images = state.pendingGallery.length
+        ? [...state.pendingGallery]
+        : (existing ? [studioImg, ...existing.images.filter(x => x !== studioImg)] : [studioImg]);
+      const videoUrl = state.removeExistingProductVideo
+        ? null
+        : (state.pendingProductVideo ? state.pendingProductVideo.url : (existing?.videoUrl || null));
+      const videoName = state.removeExistingProductVideo
+        ? null
+        : (state.pendingProductVideo ? state.pendingProductVideo.name : (existing?.videoName || null));
+
+      if (existing) {
+        Object.assign(existing, { name, subtitle, desc, cat, cocoaId, sealId, modelStyle, price, mrp, weight, stock, images, videoUrl, videoName, isNewArrival: isNew });
+      } else {
+        state.products.unshift({
+          id: 'prod-' + Date.now(),
+          name,
+          subtitle: subtitle || `${byId(COCOA_BASES, cocoaId).label} • ${byId(SEAL_TYPES, sealId).badge}`,
+          desc: desc || 'Handcrafted in small batches and tamper-sealed fresh.',
+          cat, cocoaId, sealId, modelStyle, price, mrp, weight, images, videoUrl, videoName,
+          rating: 4.9, reviews: 45, stock, isNewArrival: isNew, available: true,
+        });
+      }
+
+      state.editingProductId = null;
+      state.pendingGallery = [];
+      state.pendingProductVideo = null;
+      state.removeExistingProductVideo = false;
+      await adminSyncSave();
+      showToast(isNew ? `Published "${name}" to New Arrivals!` : `Saved "${name}"`);
+      render();
+    }
+
+    function addToCart(prodId) {
+      const p = byId(state.products, prodId);
+      if (!p || p.stock <= 0) return;
+      const ex = state.cart.find(c => c.productId === prodId);
+      if (ex) ex.qty += 1;
+      else state.cart.push({ id: 'ci-' + Date.now(), productId: p.id, title: p.name, sealId: p.sealId, unitPrice: p.price, imageSrc: p.images[0], qty: 1 });
+      showToast(`${p.name} added to bag`);
+      render();
+    }
+
+    function openRazorpayCheckout(e) {
+      e.preventDefault();
+      const name = document.getElementById('ckName').value.trim();
+      const phone = document.getElementById('ckPhone').value.trim();
+      const addr = document.getElementById('ckAddr').value.trim();
+      if (!name || !phone || !addr) return;
+      window._pendingCustomer = { name, phone, addr };
+
+      const subtotal = state.cart.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+      const fee = subtotal >= 999 ? 0 : 60;
+      const total = subtotal + fee;
+
+      document.getElementById('razorpayModalBody').innerHTML = `
+        <div class="flex items-center justify-between p-3 rounded-xl text-white" style="background:#072654;">
+          <div>
+            <div class="text-xs opacity-80">Razorpay Trusted Checkout</div>
+            <div class="text-sm font-extrabold">Chocoletty Treat</div>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="text-lg font-black">${inr(total)}</span>
+            <button onclick="document.getElementById('razorpayModal').classList.add('hidden')" aria-label="Close" class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold">✕</button>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <div class="text-xs font-bold text-[var(--muted-foreground)]">Select Payment Method</div>
+          ${['UPI (GPay / PhonePe / Paytm)', 'Credit / Debit Card (Visa / RuPay)', 'NetBanking / Wallets', 'Cash on Delivery'].map(m => `
+            <label class="flex items-center gap-2.5 p-2.5 rounded-xl border border-[var(--border)] bg-[var(--content)] cursor-pointer text-xs font-semibold">
+              <input type="radio" name="rzpMethod" value="${m}" ${state.razorpayMethod === m ? 'checked' : ''} onchange="state.razorpayMethod='${m}'" />
+              <span>${m}</span>
+            </label>
+          `).join('')}
+        </div>
+        <div class="flex gap-2">
+          <button onclick="document.getElementById('razorpayModal').classList.add('hidden')" class="flex-1 text-xs font-bold px-3 py-2.5 rounded-xl border border-[var(--border)]">Close</button>
+          <button onclick="completeRazorpayPayment(${subtotal}, ${fee}, ${total})" class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white" style="background:#2B83EA;">Pay ${inr(total)} Now</button>
+        </div>
+      `;
+      document.getElementById('razorpayModal').classList.remove('hidden');
+    }
+
+    function completeRazorpayPayment(subtotal, fee, total) {
+      document.getElementById('razorpayModal').classList.add('hidden');
+      quickTransition(async () => {
+        const c = window._pendingCustomer;
+        const seq = state.orderSeq++;
+        const payId = 'pay_Rzp' + Math.floor(100000 + Math.random() * 899999);
+        const newOrder = {
+          id: 'ord-' + seq,
+          code: 'ORD-' + seq,
+          customer: c.name,
+          phone: c.phone,
+          address: c.addr,
+          items: state.cart.map(i => ({ productId: i.productId, title: i.title, qty: i.qty, unitPrice: i.unitPrice, imageSrc: i.imageSrc })),
+          subtotal,
+          deliveryFee: fee,
+          total,
+          stageIdx: 0,
+          courierNote: 'Order received • Assigned to small-batch chocolatier',
+          sealCode: 'SEAL-GLD-' + seq,
+          payMethod: state.razorpayMethod,
+          payId,
+          createdAt: new Date().toISOString(),
+        };
+        let savedOnline = false;
+        if (!window.CHOCOLETTY_OFFLINE_BUNDLE && location.protocol !== 'file:') {
+          try {
+            const res = await fetch('/api/orders', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(newOrder),
+            });
+            savedOnline = res.ok;
+          } catch (_) {}
+        }
+        if (!savedOnline) {
+          newOrder.offlinePending = true;
+          const queued = getQueuedOfflineOrders();
+          queued.unshift(newOrder);
+          saveQueuedOfflineOrders(queued);
+        }
+        state.orders.unshift(newOrder);
+        state.cart = [];
+        render();
+        showCinematicOrderConfirmed(newOrder);
+      });
+    }
+
+    function closeCinematicThankYou() {
+      document.getElementById('cinematicModal').classList.add('hidden');
+      state.userTab = 'home';
+      render();
+    }
+
+    function showCinematicOrderConfirmed(order) {
+      const logoMarkup = state.logoDataUrl
+        ? `<img src="${resolveMediaUrl(state.logoDataUrl)}" alt="Brand Logo" class="w-full h-full object-contain p-2" />`
+        : `<div class="flex flex-col items-center justify-center text-[#2B1710]"><span class="text-3xl font-black tracking-tight">CT</span><span class="text-xs font-extrabold uppercase tracking-widest">Chocoletty</span></div>`;
+
+      document.getElementById('cinematicBody').innerHTML = `
+        <div class="relative rounded-3xl p-5 sm:p-7 text-center text-white border-2 space-y-4 max-h-[90vh] overflow-y-auto anim-cinematic anim-glow" style="background: radial-gradient(circle at top, #5B3120 0%, #1F0E09 80%); border-color:#D2964B;">
+          <button onclick="closeCinematicThankYou()" aria-label="Close" class="absolute top-3.5 right-3.5 px-3 py-1.5 rounded-full text-xs font-extrabold bg-white/15 hover:bg-white/25 text-white border border-white/25">Close ✕</button>
+
+          <div class="pt-1">
+            <div class="w-32 h-32 mx-auto rounded-3xl bg-white shadow-2xl border-4 overflow-hidden flex items-center justify-center" style="border-color:#F3D49C; box-shadow: 0 0 36px rgba(243,212,156,0.65);">
+              ${logoMarkup}
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <div class="inline-block px-3 py-1 rounded-full text-xs font-extrabold tracking-widest uppercase" style="background:rgba(210,150,75,0.28); color:#F3D49C;">Payment Successful • Order Sealed</div>
+            <h2 class="text-3xl font-black tracking-wide" style="color:#F3D49C;">THANK YOU!</h2>
+            <p class="text-xs opacity-95">${order.offlinePending ? 'Saved locally in Offline Mode! It will automatically sync to Chocoletty Treat when back online.' : 'Your payment is verified and your handcrafted chocolate batch is now queued.'}</p>
+          </div>
+
+          <div class="p-3 rounded-2xl text-xs space-y-1" style="background: rgba(0,0,0,0.38); border:1px solid rgba(210,150,75,0.45);">
+            <div class="font-extrabold text-sm" style="color:#F3D49C;">${order.code} • ${order.sealCode}</div>
+            <div class="opacity-90">Razorpay Verified: ${order.payId} (${order.payMethod})</div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <button onclick="document.getElementById('cinematicModal').classList.add('hidden'); quickTransition(() => { state.userTab='orders'; render(); });" class="flex-1 text-xs font-black px-5 py-3.5 rounded-xl" style="background:#D2964B; color:#2B1710;">Track Order on Real Map →</button>
+            <button onclick="closeCinematicThankYou()" class="sm:w-36 text-xs font-extrabold px-4 py-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/30">Close</button>
+          </div>
+        </div>
+      `;
+      document.getElementById('cinematicModal').classList.remove('hidden');
+    }
+
+    // =========================================================
+    // REAL 3D PROCEDURAL CHOCOLATE MESH ENGINE (360° Canvas)
+    // =========================================================
+    function shadeHex(hex, factor) {
+      const c = hex.replace('#', '');
+      const r = Math.min(255, Math.max(0, Math.round(parseInt(c.substr(0, 2), 16) * factor)));
+      const g = Math.min(255, Math.max(0, Math.round(parseInt(c.substr(2, 2), 16) * factor)));
+      const b = Math.min(255, Math.max(0, Math.round(parseInt(c.substr(4, 2), 16) * factor)));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function buildBoxQuads(cx, cy, cz, sx, sy, sz, baseHex) {
+      const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+      const v = [
+        [cx - hx, cy - hy, cz - hz], [cx + hx, cy - hy, cz - hz],
+        [cx + hx, cy + hy, cz - hz], [cx - hx, cy + hy, cz - hz],
+        [cx - hx, cy - hy, cz + hz], [cx + hx, cy - hy, cz + hz],
+        [cx + hx, cy + hy, cz + hz], [cx - hx, cy + hy, cz + hz],
+      ];
+      return [
+        { pts: [v[4], v[5], v[6], v[7]], color: baseHex, shine: 1.15 }, // front/top
+        { pts: [v[1], v[0], v[3], v[2]], color: baseHex, shine: 0.72 }, // back
+        { pts: [v[3], v[2], v[6], v[7]], color: baseHex, shine: 1.05 }, // top edge
+        { pts: [v[0], v[1], v[5], v[4]], color: baseHex, shine: 0.58 }, // bottom edge
+        { pts: [v[1], v[2], v[6], v[5]], color: baseHex, shine: 0.84 }, // right edge
+        { pts: [v[0], v[4], v[7], v[3]], color: baseHex, shine: 0.78 }, // left edge
+      ];
+    }
+
+    function drawChocolate3DModel() {
+      const canvas = document.getElementById('choco3dCanvas');
+      if (!canvas) return;
+      const p = byId(state.products, state.modalProductId);
+      if (!p) return;
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const cocoa = byId(COCOA_BASES, p.cocoaId) || COCOA_BASES[0];
+      const v = state.view3d;
+      const yaw = v.yaw;
+      const pitch = v.pitch;
+      const peel = v.peel; // 0 = unwrapped 3D chocolate, 1 = full gold foil wrap
+
+      const quads = [];
+      const style = p.modelStyle || 'bar';
+
+      if (style === 'truffle') {
+        // 3D Velvet Gift Box Base + 6 Sculpted 3D Truffles inside
+        quads.push(...buildBoxQuads(0, 0, -14, 190, 125, 22, '#24120C'));
+        quads.push(...buildBoxQuads(0, 0, -2, 174, 110, 6, '#5A222D'));
+        const truffleColors = ['#3A1F16', '#C68B45', '#6B3E26', '#24120C', '#D4A253', '#4B281B'];
+        let ti = 0;
+        for (let row = -1; row <= 1; row += 2) {
+          for (let col = -1; col <= 1; col++) {
+            const tx = col * 50;
+            const ty = row * 28;
+            const colHex = truffleColors[ti % truffleColors.length];
+            quads.push(...buildBoxQuads(tx, ty, 14, 28, 28, 24, colHex));
+            quads.push(...buildBoxQuads(tx, ty, 27, 16, 16, 8, '#D2964B')); // gold leaf crown
+            ti++;
+          }
+        }
+      } else {
+        // 3D Sculpted Chocolate Bar Base
+        const isKunafa = style === 'kunafa';
+        const isRuby = style === 'ruby';
+        const isHazelnut = style === 'hazelnut';
+        const barColor = isRuby ? '#B84A62' : cocoa.color;
+
+        // Bottom chocolate shell
+        quads.push(...buildBoxQuads(0, 0, -10, 200, 112, 16, barColor));
+
+        if (isKunafa) {
+          // Visible thick Crispy Golden Kataifi + Pistachio Cream core!
+          quads.push(...buildBoxQuads(0, 0, 1, 192, 104, 10, '#629E43')); // Pistachio cream layer
+          quads.push(...buildBoxQuads(0, 0, 6, 190, 102, 4, '#D9A048'));  // Crispy toasted kataifi
+        }
+
+        // 8 Molded 3D Chocolate Squares on top (4x2 grid)
+        for (let r = 0; r < 2; r++) {
+          for (let c = 0; c < 4; c++) {
+            const sx = -72 + c * 48;
+            const sy = -26 + r * 52;
+            quads.push(...buildBoxQuads(sx, sy, isKunafa ? 14 : 5, 42, 44, 12, barColor));
+            // Raised beveled top plateau on each square
+            quads.push(...buildBoxQuads(sx, sy, isKunafa ? 21 : 12, 30, 32, 4, barColor));
+            if (isHazelnut) {
+              quads.push(...buildBoxQuads(sx + 4, sy - 3, 17, 13, 13, 8, '#9D6236'));
+            }
+            if (isRuby) {
+              quads.push(...buildBoxQuads(sx - 5, sy + 4, 17, 10, 10, 6, '#D92B4B'));
+              quads.push(...buildBoxQuads(sx + 7, sy - 4, 17, 9, 9, 5, '#629E43'));
+            }
+          }
+        }
+      }
+
+      // Peelable Gold Foil / Wrapper Sleeve around right portion based on `peel`
+      if (peel > 0.05) {
+        const foilWidth = 212 * peel;
+        const foilCenterX = 106 - foilWidth / 2;
+        quads.push(...buildBoxQuads(foilCenterX, 0, 3, foilWidth, 122, 46, '#C9903C'));
+        // Embossed dark seal band on foil
+        if (peel > 0.35) {
+          quads.push(...buildBoxQuads(foilCenterX, 0, 27, Math.min(54, foilWidth * 0.7), 64, 4, '#2B1710'));
+        }
+      }
+
+      // Project & Z-Sort all 3D faces
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+      const cosX = Math.cos(pitch), sinX = Math.sin(pitch);
+      const fov = 520;
+      const scale = v.zoom;
+
+      const project = (pt) => {
+        // Rotate Y then X
+        const x1 = pt[0] * cosY - pt[2] * sinY;
+        const z1 = pt[0] * sinY + pt[2] * cosY;
+        const y2 = pt[1] * cosX - z1 * sinX;
+        const z2 = pt[1] * sinX + z1 * cosX;
+        const depth = fov / (fov - z2);
+        return {
+          x: W / 2 + x1 * depth * scale,
+          y: H / 2 + y2 * depth * scale,
+          z: z2,
+          rx: x1, ry: y2, rz: z2,
+        };
+      };
+
+      const projectedQuads = quads.map(q => {
+        const pPts = q.pts.map(project);
+        const avgZ = (pPts[0].z + pPts[1].z + pPts[2].z + pPts[3].z) / 4;
+        // Face normal for lighting
+        const ax = pPts[1].rx - pPts[0].rx, ay = pPts[1].ry - pPts[0].ry, az = pPts[1].rz - pPts[0].rz;
+        const bx = pPts[3].rx - pPts[0].rx, by = pPts[3].ry - pPts[0].ry, bz = pPts[3].rz - pPts[0].rz;
+        const nx = ay * bz - az * by;
+        const ny = az * bx - ax * bz;
+        const nz = ax * by - ay * bx;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        // Light from top-left-front
+        const light = Math.max(0.45, Math.min(1.32, 0.72 + ((-0.35 * nx - 0.55 * ny + 0.75 * nz) / len) * 0.55));
+        return { pPts, avgZ, color: q.color, light: light * q.shine };
+      });
+
+      projectedQuads.sort((a, b) => a.avgZ - b.avgZ);
+
+      for (const q of projectedQuads) {
+        ctx.beginPath();
+        ctx.moveTo(q.pPts[0].x, q.pPts[0].y);
+        ctx.lineTo(q.pPts[1].x, q.pPts[1].y);
+        ctx.lineTo(q.pPts[2].x, q.pPts[2].y);
+        ctx.lineTo(q.pPts[3].x, q.pPts[3].y);
+        ctx.closePath();
+        ctx.fillStyle = shadeHex(q.color, q.light);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+
+      const degEl = document.getElementById('deg360Label');
+      if (degEl) {
+        const deg = ((Math.round((yaw * 180) / Math.PI) % 360) + 360) % 360;
+        degEl.textContent = `${deg}°`;
+      }
+    }
+
+    function openProductModal(id, mode = 'photo') {
+      state.modalProductId = id;
+      state.modalMode = mode;
+      state.modalImgIdx = 0;
+      state.view3d = { yaw: 0.48, pitch: 0.42, zoom: 1.0, peel: 0.35, autoSpin: true };
+      document.getElementById('productModal').classList.remove('hidden');
+      renderProductModal();
+      clearInterval(window._spin360);
+      window._spin360 = setInterval(() => {
+        if (!state.modalProductId || state.modalMode !== '360' || !state.view3d.autoSpin) return;
+        state.view3d.yaw = (state.view3d.yaw + 0.025) % (Math.PI * 2);
+        drawChocolate3DModel();
+      }, 30);
+    }
+
+    function closeProductModal() {
+      state.modalProductId = null;
+      document.getElementById('productModal').classList.add('hidden');
+      clearInterval(window._spin360);
+    }
+
+    function bind3DCanvasDrag() {
+      const canvas = document.getElementById('choco3dCanvas');
+      if (!canvas) return;
+      let drag = false, lx = 0, ly = 0;
+      canvas.onpointerdown = e => { drag = true; lx = e.clientX; ly = e.clientY; state.view3d.autoSpin = false; canvas.setPointerCapture(e.pointerId); };
+      canvas.onpointermove = e => {
+        if (!drag) return;
+        state.view3d.yaw += (e.clientX - lx) * 0.015;
+        state.view3d.pitch = Math.max(-1.1, Math.min(1.1, state.view3d.pitch + (e.clientY - ly) * 0.012));
+        lx = e.clientX; ly = e.clientY;
+        drawChocolate3DModel();
+      };
+      canvas.onpointerup = () => { drag = false; };
+    }
+
+    function renderProductModal() {
+      const p = byId(state.products, state.modalProductId);
+      if (!p) return;
+      const cocoa = byId(COCOA_BASES, p.cocoaId) || COCOA_BASES[0];
+      const seal = byId(SEAL_TYPES, p.sealId) || SEAL_TYPES[0];
+      const activeImg = p.images[state.modalImgIdx % p.images.length];
+      const v = state.view3d;
+
+      document.getElementById('productModalBody').innerHTML = `
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="flex items-center gap-2">
+            ${p.isNewArrival ? `<span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full text-white" style="background:#9E3B4D;">NEW ARRIVAL</span>` : ''}
+            <span class="text-xs font-bold px-2.5 py-0.5 rounded-lg" style="background:${cocoa.color}; color:#fff;">${cocoa.pct}% Cacao</span>
+          </div>
+          <button onclick="closeProductModal()" class="text-xs font-bold px-3 py-1.5 rounded-xl border border-[var(--border)]">Close ✕</button>
+        </div>
+
+        <div class="flex items-center justify-between flex-wrap gap-2">
+          <div class="inline-flex rounded-xl border border-[var(--border)] p-1 bg-[var(--content)]">
+            <button onclick="state.modalMode='photo'; renderProductModal();" class="text-xs font-bold px-3 py-1.5 rounded-lg ${state.modalMode === 'photo' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : ''}">Photos (${p.images.length})</button>
+            <button onclick="state.modalMode='video'; renderProductModal();" class="text-xs font-bold px-3 py-1.5 rounded-lg ${state.modalMode === 'video' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : ''}">Product Video</button>
+            <button onclick="state.modalMode='360'; renderProductModal();" class="text-xs font-bold px-3 py-1.5 rounded-lg ${state.modalMode === '360' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : ''}">360° 3D Chocolate Model</button>
+          </div>
+          ${state.modalMode === '360' ? `<button onclick="state.view3d.autoSpin=!state.view3d.autoSpin; renderProductModal();" class="text-xs font-semibold px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--content)]">${v.autoSpin ? 'Pause Spin' : 'Auto Spin'}</button>` : ''}
+        </div>
+
+        ${state.modalMode === 'photo' ? `
+          <div class="space-y-2">
+            <div class="rounded-2xl overflow-hidden border border-[var(--border)] bg-[var(--content)] h-64 sm:h-80">
+              <img src="${resolveMediaUrl(activeImg)}" alt="${p.name}" class="w-full h-full object-cover" />
+            </div>
+            ${p.images.length > 1 ? `
+              <div class="flex gap-2 overflow-x-auto pb-1">
+                ${p.images.map((src, idx) => `<button onclick="state.modalImgIdx=${idx}; renderProductModal();" class="w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 ${idx === state.modalImgIdx ? 'border-[var(--primary)]' : 'border-[var(--border)] opacity-70'}"><img src="${resolveMediaUrl(src)}" class="w-full h-full object-cover" /></button>`).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : state.modalMode === 'video' ? `
+          <div class="rounded-2xl overflow-hidden border border-[var(--border)] bg-black h-64 sm:h-80 flex items-center justify-center">
+            ${p.videoUrl ? `<video src="${resolveMediaUrl(p.videoUrl)}" controls autoplay playsinline class="w-full h-full object-contain"></video>` : `<div class="text-center text-white p-5 space-y-2"><div class="text-sm font-bold">No Product Video Yet</div><p class="text-xs opacity-80">Upload a video for this bar in Admin Panel to stream it here.</p></div>`}
+          </div>
+        ` : `
+          <div class="rounded-2xl border border-[var(--border)] p-4 space-y-3" style="background: radial-gradient(circle at center, #F9F0E6 0%, #E7D4BE 100%);">
+            <div class="flex items-center justify-between text-xs font-bold text-[#2B1710]">
+              <span class="px-2.5 py-1 rounded-full bg-[#2B1710] text-[#F3D49C]">360° 3D CHOCOLATE MODEL • <span id="deg360Label">28°</span></span>
+              <span>Drag anywhere to rotate 3D model</span>
+            </div>
+            <div class="w-full flex justify-center">
+              <canvas id="choco3dCanvas" width="520" height="270" class="w-full max-w-[520px] h-auto cursor-grab active:cursor-grabbing touch-none"></canvas>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#2B1710]">
+              <label class="flex items-center gap-2 font-bold">Gold Foil Wrap
+                <input type="range" min="0" max="1" step="0.05" value="${v.peel}" oninput="state.view3d.peel=parseFloat(this.value); drawChocolate3DModel();" class="flex-1 accent-[#2B1710]" />
+              </label>
+              <label class="flex items-center gap-2 font-bold">Zoom
+                <input type="range" min="0.75" max="1.35" step="0.05" value="${v.zoom}" oninput="state.view3d.zoom=parseFloat(this.value); drawChocolate3DModel();" class="flex-1 accent-[#2B1710]" />
+              </label>
+            </div>
+          </div>
+        `}
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <h2 class="text-xl font-black">${p.name}</h2>
+            <span class="text-xs font-bold px-2 py-0.5 rounded bg-[var(--success)] text-white">${p.rating} ★ (${p.reviews})</span>
+          </div>
+          <div class="flex items-baseline gap-2.5">
+            <span class="text-2xl font-black">${inr(p.price)}</span>
+            <span class="text-xs line-through text-[var(--muted-foreground)]">${inr(p.mrp)}</span>
+            <span class="text-xs font-bold text-[var(--success)]">${discPct(p)}% off</span>
+            <span class="text-xs text-[var(--muted-foreground)]">• ${p.weight}g</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)]">${p.desc} (${seal.label})</p>
+        </div>
+
+        <div class="flex gap-2.5 pt-1">
+          <button onclick="addToCart('${p.id}'); closeProductModal();" class="flex-1 text-xs font-bold px-4 py-3.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Add to Bag • ${inr(p.price)}</button>
+          <button onclick="addToCart('${p.id}'); closeProductModal(); quickTransition(() => setTab('bag'));" class="flex-1 text-xs font-black px-4 py-3.5 rounded-xl" style="background:#D2964B; color:#2B1710;">Book &amp; Buy Now →</button>
+        </div>
+      `;
+
+      if (state.modalMode === '360') {
+        drawChocolate3DModel();
+        bind3DCanvasDrag();
+      }
+    }
+
+    // =========================================================
+    // REAL INTERACTIVE OPENSTREETMAP (LEAFLET) + FALLBACK
+    // =========================================================
+    const ATELIER_COORDS = [17.4156, 78.4347]; // Banjara Hills Atelier Hub
+    const _activeLeafletMaps = [];
+
+    function resolveAddressCoords(address = '') {
+      const a = address.toLowerCase();
+      if (a.includes('jubilee')) return [17.4318, 78.4071];
+      if (a.includes('madhapur') || a.includes('hitech')) return [17.4486, 78.3908];
+      if (a.includes('gachibowli')) return [17.4401, 78.3489];
+      if (a.includes('kondapur')) return [17.4622, 78.3568];
+      if (a.includes('secunderabad')) return [17.4399, 78.4983];
+      if (a.includes('kukatpally')) return [17.4948, 78.3996];
+      if (a.includes('indiranagar')) return [12.9784, 77.6408];
+      if (a.includes('koramangala')) return [12.9352, 77.6245];
+      if (a.includes('vijayawada')) return [16.5062, 80.6480];
+      if (a.includes('visakhapatnam') || a.includes('vizag')) return [17.6868, 83.2185];
+      if (a.includes('bengaluru') || a.includes('bangalore')) return [12.9716, 77.5946];
+      if (a.includes('chennai')) return [13.0827, 80.2707];
+      if (a.includes('mumbai')) return [19.0760, 72.8777];
+      return [17.4435, 78.3772]; // Default Hyderabad Metro
+    }
+
+    function orderProgressFraction(order) {
+      if (typeof order.customPct === 'number') return Math.max(0, Math.min(1, order.customPct / 100));
+      const stage = ORDER_STAGES[order.stageIdx] || ORDER_STAGES[0];
+      return stage.pct / 100;
+    }
+
+    function renderDeliveryMap(order) {
+      const stage = ORDER_STAGES[order.stageIdx] || ORDER_STAGES[0];
+      const pct = Math.round(orderProgressFraction(order) * 100);
+      const mapDomId = `leaflet_${state.appMode}_${order.id.replace(/[^a-zA-Z0-9]/g, '')}`;
+
+      return `
+        <div class="rounded-2xl border border-[var(--border)] overflow-hidden bg-[#F5EDE2]">
+          <div class="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs border-b border-[var(--border)] bg-[var(--content)]">
+            <span class="font-extrabold">Live Real Map • ${stage.label} (${pct}%)</span>
+            <span class="font-semibold text-[var(--success)]">${order.courierNote || stage.hub}</span>
+          </div>
+          <div id="${mapDomId}" data-order-id="${order.id}" class="choco-leaflet-map w-full h-56 sm:h-64 z-0"></div>
+        </div>
+      `;
+    }
+
+    function initLeafletMaps() {
+      while (_activeLeafletMaps.length) {
+        try { _activeLeafletMaps.pop().remove(); } catch (_) {}
+      }
+      const containers = document.querySelectorAll('.choco-leaflet-map');
+      if (!containers.length || typeof window.L === 'undefined') return;
+
+      containers.forEach(el => {
+        const orderId = el.getAttribute('data-order-id');
+        const order = byId(state.orders, orderId);
+        if (!order) return;
+
+        const dest = (order.destLat && order.destLng)
+          ? [order.destLat, order.destLng]
+          : resolveAddressCoords(order.address);
+        const start = ATELIER_COORDS;
+        const t = orderProgressFraction(order);
+        const curLat = start[0] + (dest[0] - start[0]) * t;
+        const curLng = start[1] + (dest[1] - start[1]) * t;
+        const firstItem = order.items[0] || { title: 'Chocolate', imageSrc: '/assets/kunafa_bar.jpg' };
+        const itemImg = firstItem.imageSrc || '/assets/kunafa_bar.jpg';
+
+        const map = L.map(el, { zoomControl: true, attributionControl: false });
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 18,
+        }).addTo(map);
+
+        // Dashed full route + green completed route
+        L.polyline([start, dest], { color: '#9E8570', weight: 4, dashArray: '7, 7' }).addTo(map);
+        L.polyline([start, [curLat, curLng]], { color: '#2A7B5B', weight: 5 }).addTo(map);
+
+        const originIcon = L.divIcon({
+          className: '',
+          html: `<div style="background:#2B1710;color:#F3D49C;padding:3px 7px;border-radius:999px;font-size:10px;font-weight:800;white-space:nowrap;border:2px solid #F3D49C;box-shadow:0 2px 6px rgba(0,0,0,0.3);">Atelier Hub</div>`,
+          iconSize: [76, 22],
+          iconAnchor: [38, 11],
+        });
+        L.marker(start, { icon: originIcon }).addTo(map);
+
+        const destIcon = L.divIcon({
+          className: '',
+          html: `<div style="background:#2A7B5B;color:#fff;padding:3px 7px;border-radius:999px;font-size:10px;font-weight:800;white-space:nowrap;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.3);">Customer</div>`,
+          iconSize: [68, 22],
+          iconAnchor: [34, 11],
+        });
+        L.marker(dest, { icon: destIcon }).addTo(map);
+
+        // Moving Chocolate Product Symbol Marker
+        const chocoMarkerIcon = L.divIcon({
+          className: '',
+          html: `
+            <div style="display:flex;flex-direction:column;align-items:center;">
+              <div style="background:#2B1710;color:#F3D49C;font-size:9px;font-weight:800;padding:1px 6px;border-radius:999px;margin-bottom:2px;white-space:nowrap;">${order.code}</div>
+              <div style="width:36px;height:36px;border-radius:999px;overflow:hidden;border:3px solid #D2964B;background:#2B1710;box-shadow:0 4px 12px rgba(0,0,0,0.4);">
+                <img src="${resolveMediaUrl(itemImg)}" style="width:100%;height:100%;object-fit:cover;" />
+              </div>
+            </div>
+          `,
+          iconSize: [54, 54],
+          iconAnchor: [27, 42],
+        });
+        L.marker([curLat, curLng], { icon: chocoMarkerIcon })
+          .bindPopup(`<strong>${order.code}</strong><br/>${firstItem.title}<br/>${order.courierNote || ''}`)
+          .addTo(map);
+
+        const bounds = L.latLngBounds([start, dest, [curLat, curLng]]);
+        map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14 });
+        _activeLeafletMaps.push(map);
+      });
+    }
+
+    // =========================================================
+    // BILLING & WEEKLY PRODUCTS REPORT + GST INVOICE
+    // =========================================================
+    function openInvoiceModal(orderId) {
+      const o = byId(state.orders, orderId);
+      if (!o) return;
+      const items = o.items || [];
+      const subtotal = o.subtotal || items.reduce((s, i) => s + (i.unitPrice || 350) * i.qty, 0);
+      const gst = Math.round(subtotal * 0.05);
+      const baseAmount = subtotal - gst;
+      const modal = document.getElementById('invoiceModal');
+      document.getElementById('invoiceModalBody').innerHTML = `
+        <div id="invoicePrintArea" class="space-y-4">
+          <div class="flex items-start justify-between border-b border-[var(--border)] pb-3">
+            <div>
+              <h2 class="text-lg font-black">CHOCOLETTY TREAT • TAX INVOICE</h2>
+              <div class="text-xs text-[var(--muted-foreground)]">Invoice: INV-${o.code} • Date: ${new Date(o.createdAt || Date.now()).toLocaleDateString()}</div>
+            </div>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--success)] text-white">PAID</span>
+          </div>
+          <div class="text-xs space-y-1">
+            <div><strong>Billed To:</strong> ${o.customer} (${o.phone})</div>
+            <div><strong>Delivery Address:</strong> ${o.address}</div>
+            <div><strong>Razorpay Ref:</strong> ${o.payId} (${o.payMethod}) • <strong>Seal ID:</strong> ${o.sealCode}</div>
+          </div>
+          <table class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-[var(--border)] text-left">
+                <th class="py-2">Chocolate Item</th>
+                <th class="py-2 text-center">Qty</th>
+                <th class="py-2 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items.map(i => `
+                <tr class="border-b border-[var(--card-border)]">
+                  <td class="py-2 font-semibold">${i.title}</td>
+                  <td class="py-2 text-center">${i.qty}</td>
+                  <td class="py-2 text-right">${inr((i.unitPrice || Math.round(o.total / Math.max(1, i.qty))) * i.qty)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+          <div class="text-xs space-y-1 pt-2">
+            <div class="flex justify-between"><span>Taxable Value</span><span>${inr(baseAmount)}</span></div>
+            <div class="flex justify-between"><span>CGST (2.5%) + SGST (2.5%)</span><span>${inr(gst)}</span></div>
+            <div class="flex justify-between"><span>Cold-Pack Delivery</span><span>${o.deliveryFee ? inr(o.deliveryFee) : 'FREE'}</span></div>
+            <div class="flex justify-between text-base font-black pt-2 border-t border-[var(--border)]"><span>Grand Total</span><span>${inr(o.total)}</span></div>
+          </div>
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button onclick="document.getElementById('invoiceModal').classList.add('hidden')" class="flex-1 text-xs font-bold px-3 py-2.5 rounded-xl border border-[var(--border)]">Close</button>
+          <button onclick="window.print()" class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Print / Save PDF Invoice</button>
+        </div>
+      `;
+      modal.classList.remove('hidden');
+    }
+
+    function render() {
+      const isUser = state.appMode === 'user';
+      document.getElementById('topSearchWrap').style.display = isUser ? 'block' : 'none';
+      document.getElementById('rolePill').textContent = isUser ? 'Store' : 'Admin';
+
+      // STRICT NAVIGATION SECURITY: User screen has NO link to Admin!
+      const rightCtrl = document.getElementById('headerRightControls');
+      if (isUser) {
+        const bagCount = state.cart.reduce((s, i) => s + i.qty, 0);
+        const custGreeting = state.customerProfile
+          ? (state.customerProfile.loginCount <= 1 ? `Hi, ${state.customerProfile.name}!` : `Welcome Back, ${state.customerProfile.name}!`)
+          : (state.guestVisitCount <= 1 ? 'Hi!' : 'Welcome Back!');
+        rightCtrl.innerHTML = `
+          <span class="text-xs font-extrabold px-3 py-2 rounded-xl bg-[var(--secondary)] text-[#2B1710]">${custGreeting}</span>
+          ${state.customerProfile
+            ? `<button onclick="logoutCustomer()" class="text-xs font-bold px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)]">Logout</button>`
+            : `<button onclick="openCustomerAuthModal('register')" class="text-xs font-bold px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)]">Create Account</button>`}
+          <button onclick="quickTransition(() => setTab('bag'))" class="text-xs font-bold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Bag (${bagCount})</button>
+          <button onclick="quickTransition(() => setTab('orders'))" class="text-xs font-bold px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)]">Track Map</button>
+          ${(!window.CHOCOLETTY_OFFLINE_BUNDLE && location.protocol !== 'file:') ? `
+            <button onclick="triggerPwaInstall()" class="text-xs font-bold px-3 py-2 rounded-xl border border-[#D2964B] bg-[#FFF4E0] text-[#2B1710]">${state.deferredInstallPrompt ? '📲 Install Offline App' : '📲 Offline App'}</button>
+            <a href="/chocoletty-offline.html?download=1" download="Chocoletty_Treat_Offline.html" class="text-xs font-bold px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)]">⬇ Save Offline File</a>
+          ` : ''}
+        `;
+      } else {
+        rightCtrl.innerHTML = state.adminToken ? `
+          <label class="cursor-pointer text-xs px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)] font-semibold">
+            Upload Logo <input type="file" accept="image/*" onchange="handleLogoUpload(this)" class="hidden" />
+          </label>
+          <a href="/user" target="_blank" class="text-xs font-bold px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)]">Preview Store ↗</a>
+          <button onclick="adminLogout()" class="text-xs font-bold px-3 py-2 rounded-xl text-white" style="background:#9E3B4D;">Logout</button>
+        ` : `<span class="text-xs font-bold px-3 py-1.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">🔒 Admin Locked</span>`;
+      }
+
+      // Admin Login Gate
+      if (!isUser && !state.adminToken) {
+        document.getElementById('subNav').innerHTML = '';
+        document.getElementById('mainContent').innerHTML = `
+          <div class="max-w-md mx-auto bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4 mt-6">
+            <div class="text-center space-y-1">
+              <div class="w-12 h-12 mx-auto rounded-2xl bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center text-lg font-black">🔒</div>
+              <h2 class="text-lg font-extrabold">Admin Security Login</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Only authorized Chocoletty Treat admins can upload Reels, edit products, view billing, or update live order trackers.</p>
+            </div>
+            <form onsubmit="adminLogin(event)" class="space-y-3">
+              <label class="block text-xs font-bold">Username
+                <input id="adminUserInput" type="text" required autocomplete="username" placeholder="Enter Admin Username" class="mt-1 w-full text-sm px-3.5 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              </label>
+              <label class="block text-xs font-bold">Password
+                <input id="adminPassInput" type="password" required autocomplete="current-password" placeholder="Enter Admin Password" class="mt-1 w-full text-sm px-3.5 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              </label>
+              <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Login to Admin Dashboard</button>
+            </form>
+          </div>
+        `;
+        return;
+      }
+
+      const bagCount = state.cart.reduce((s, i) => s + i.qty, 0);
+      const activeReelsCount = state.reels.filter(r => r.active).length;
+
+      const tabs = isUser
+        ? [
+            { id: 'home', label: 'Storefront' },
+            { id: 'wishlist', label: `Wishlist (${state.wishlist.size})` },
+            { id: 'bag', label: `Bag (${bagCount})` },
+            { id: 'orders', label: `Track Orders & Map (${state.orders.length})` },
+            { id: 'help', label: 'Customer Help' },
+          ]
+        : [
+            { id: 'dashboard', label: 'Dashboard' },
+            { id: 'products', label: `Products & New Arrivals (${state.products.length})` },
+            { id: 'reels', label: `Reels Playlist (${activeReelsCount})` },
+            { id: 'orders', label: `Tracker & Orders (${state.orders.length})` },
+            { id: 'billing', label: 'Billing & Weekly Report' },
+            { id: 'tickets', label: `Help (${state.tickets.length})` },
+            { id: 'security', label: 'Security' },
+          ];
+
+      const activeTab = isUser ? state.userTab : state.adminTab;
+      document.getElementById('subNav').innerHTML = tabs.map(t => `
+        <button onclick="quickTransition(() => setTab('${t.id}'))" class="text-xs font-bold px-3.5 py-2 rounded-xl border transition ${t.id === activeTab ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]' : 'bg-[var(--content)] border-[var(--border)] hover:opacity-85'}">${t.label}</button>
+      `).join('');
+
+      const main = document.getElementById('mainContent');
+      if (isUser) {
+        if (activeTab === 'home') main.innerHTML = renderUserHome();
+        else if (activeTab === 'wishlist') main.innerHTML = renderUserWishlist();
+        else if (activeTab === 'bag') main.innerHTML = renderUserBag();
+        else if (activeTab === 'orders') main.innerHTML = renderUserOrders();
+        else main.innerHTML = renderUserHelp();
+      } else {
+        if (activeTab === 'dashboard') main.innerHTML = renderAdminDashboard();
+        else if (activeTab === 'products') main.innerHTML = renderAdminProducts();
+        else if (activeTab === 'reels') main.innerHTML = renderAdminReels();
+        else if (activeTab === 'orders') main.innerHTML = renderAdminOrders();
+        else if (activeTab === 'billing') main.innerHTML = renderAdminBilling();
+        else if (activeTab === 'tickets') main.innerHTML = renderAdminTickets();
+        else main.innerHTML = renderAdminSecurity();
+      }
+
+      startReelsTimerIfNeeded();
+      setTimeout(initLeafletMaps, 40);
+    }
+
+    function renderUserHome() {
+      const activeReels = state.reels.filter(r => r.active);
+      const reelIdx = activeReels.length ? state.currentReelIdx % activeReels.length : 0;
+      const reel = activeReels[reelIdx];
+      const linkedProd = reel
+        ? (byId(state.products, reel.linkedProductId) || state.products[reelIdx % state.products.length])
+        : null;
+      const q = state.searchQuery.trim().toLowerCase();
+      const filtered = state.products.filter(p =>
+        p.available &&
+        (!state.onlyNewArrivals || p.isNewArrival) &&
+        (state.categoryFilter === 'ALL' || p.cat === state.categoryFilter) &&
+        (!q || p.name.toLowerCase().includes(q) || p.subtitle.toLowerCase().includes(q))
+      );
+      const newArrivals = state.products.filter(p => p.available && p.isNewArrival);
+
+      return `
+        ${reel ? `
+          <!-- Premium Shoppable Reels Showcase (Sequential Back-to-Back Videos + Direct Buy Link) -->
+          <section class="relative rounded-3xl overflow-hidden border border-[var(--border)] min-h-[320px] sm:min-h-[390px] flex items-end shadow-xl" style="background:#1B0D08;">
+            ${(reel.videoUrl && !state.failedReelVideoIds.has(reel.id)) ? `
+              <video id="reelVideoPlayer" src="${resolveMediaUrl(reel.videoUrl)}" autoplay muted playsinline preload="auto" ${activeReels.length === 1 ? 'loop' : ''} onended="nextReel()" onerror="state.failedReelVideoIds.add('${reel.id}'); render();" class="absolute inset-0 w-full h-full object-cover opacity-90"></video>
+            ` : `
+              <img src="${resolveMediaUrl(reel.previewImg)}" alt="${reel.title}" class="absolute inset-0 w-full h-full object-cover opacity-70" />
+            `}
+            <div class="absolute inset-0" style="background: linear-gradient(180deg, rgba(20,9,6,0.35) 0%, rgba(20,9,6,0.18) 45%, rgba(20,9,6,0.92) 100%);"></div>
+
+            <!-- Top Reels Progress + Sound Control -->
+            <div class="absolute top-3.5 inset-x-4 z-10 space-y-2.5">
+              <div class="flex gap-1.5">
+                ${activeReels.map((_, i) => `<div class="h-1 flex-1 rounded-full ${i === reelIdx ? 'bg-[#F3D49C]' : i < reelIdx ? 'bg-white/80' : 'bg-white/30'}"></div>`).join('')}
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold px-3 py-1 rounded-full text-[#F3D49C]" style="background:rgba(0,0,0,0.55); border:1px solid rgba(243,212,156,0.35);">▶ LIVE REEL ${reelIdx + 1} / ${activeReels.length}</span>
+                <div class="flex items-center gap-1.5">
+                  <button onclick="prevReel()" class="text-xs font-bold px-2.5 py-1.5 rounded-full bg-black/55 text-white border border-white/25">◀</button>
+                  <button onclick="nextReel()" class="text-xs font-bold px-2.5 py-1.5 rounded-full bg-black/55 text-white border border-white/25">▶</button>
+                  ${(!state.userAudioUnlocked && reel.videoUrl && state.reelsSoundEnabled)
+                    ? `<button onclick="unlockReelAudio()" class="text-xs font-extrabold px-3 py-1.5 rounded-full" style="background:#F3D49C; color:#2B1710;">🔊 Tap for Sound</button>`
+                    : `<button onclick="toggleReelsSound()" class="text-xs font-extrabold px-3 py-1.5 rounded-full" style="background:#D2964B; color:#2B1710;">${state.reelsSoundEnabled ? '🔊 Sound ON' : '🔇 Muted'}</button>`}
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Story + Shoppable Chocolate Card -->
+            <div class="relative z-10 w-full p-4 sm:p-7 flex flex-col lg:flex-row lg:items-end justify-between gap-4 text-white">
+              <div class="space-y-1.5 max-w-xl">
+                <h2 class="text-2xl sm:text-3xl font-black tracking-tight">${reel.title}</h2>
+                <p class="text-xs sm:text-sm opacity-90">${reel.subtitle}</p>
+              </div>
+
+              ${linkedProd ? `
+                <div onclick="openProductModal('${linkedProd.id}', 'photo')" class="cursor-pointer rounded-2xl p-3 flex items-center gap-3 max-w-sm w-full transition hover:scale-[1.01]" style="background: rgba(255,255,255,0.14); backdrop-filter: blur(12px); border: 1px solid rgba(243,212,156,0.45);">
+                  <img src="${resolveMediaUrl(linkedProd.images[0])}" alt="${linkedProd.name}" class="w-16 h-16 rounded-xl object-cover shrink-0 border border-white/30" />
+                  <div class="min-w-0 flex-1">
+                    <div class="text-xs font-bold uppercase tracking-wider" style="color:#F3D49C;">Featured In This Reel</div>
+                    <div class="text-sm font-extrabold truncate">${linkedProd.name}</div>
+                    <div class="flex items-center gap-2 text-xs">
+                      <span class="font-black text-white">${inr(linkedProd.price)}</span>
+                      <span class="line-through opacity-70">${inr(linkedProd.mrp)}</span>
+                      <span class="font-bold" style="color:#8CF0B6;">${discPct(linkedProd)}% off</span>
+                    </div>
+                  </div>
+                  <span class="shrink-0 text-xs font-black px-3 py-2 rounded-xl" style="background:#D2964B; color:#2B1710;">Buy →</span>
+                </div>
+              ` : ''}
+            </div>
+          </section>
+        ` : ''}
+
+        <div class="flex items-center gap-2 overflow-x-auto whitespace-nowrap pb-1">
+          <button onclick="state.onlyNewArrivals=false; state.categoryFilter='ALL'; render();" class="text-xs font-bold px-3.5 py-2 rounded-xl border ${!state.onlyNewArrivals && state.categoryFilter==='ALL' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--card)] border-[var(--border)]'}">All Showcase</button>
+          <button onclick="state.onlyNewArrivals=!state.onlyNewArrivals; state.categoryFilter='ALL'; render();" class="text-xs font-bold px-3.5 py-2 rounded-xl border ${state.onlyNewArrivals ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--card)] border-[var(--border)]'}">✨ New Arrivals (${newArrivals.length})</button>
+          ${['Signature Bars', 'Truffle Boxes', 'Gift Hampers'].map(c => `<button onclick="state.onlyNewArrivals=false; state.categoryFilter='${c}'; render();" class="text-xs font-bold px-3.5 py-2 rounded-xl border ${!state.onlyNewArrivals && state.categoryFilter===c ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--card)] border-[var(--border)]'}">${c}</button>`).join('')}
+        </div>
+
+        ${newArrivals.length && !q && !state.onlyNewArrivals && state.categoryFilter === 'ALL' ? `
+          <section class="space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-extrabold px-2.5 py-1 rounded-lg text-white" style="background:#9E3B4D;">NEW ARRIVALS</span>
+                <h2 class="text-base font-extrabold">Tap Any Chocolate to Inspect 3D &amp; Book</h2>
+              </div>
+              <button onclick="state.onlyNewArrivals=true; render();" class="text-xs font-bold text-[var(--link)]">View All →</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              ${newArrivals.slice(0, 3).map(p => renderProductCard(p)).join('')}
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- Editorial Large Visual Show-Off Collection (Click Image -> Opens Details & Booking) -->
+        <section class="space-y-3">
+          <h2 class="text-base font-extrabold">Chocoletty Collection</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            ${filtered.map(p => renderProductCard(p)).join('')}
+          </div>
+        </section>
+      `;
+    }
+
+    function renderProductCard(p) {
+      const wish = state.wishlist.has(p.id);
+      return `
+        <article onclick="openProductModal('${p.id}', 'photo')" class="group cursor-pointer bg-[var(--card)] border border-[var(--border)] rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition">
+          <div class="relative h-72 sm:h-80 bg-[var(--content)] overflow-hidden">
+            <img src="${resolveMediaUrl(p.images[0])}" alt="${p.name}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+            <div class="absolute inset-0" style="background: linear-gradient(180deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0) 45%, rgba(22,10,6,0.86) 100%);"></div>
+
+            <!-- Top minimal badges -->
+            <div class="absolute top-3 left-3 flex items-center gap-1.5">
+              ${p.isNewArrival ? `<span class="text-xs font-extrabold px-2.5 py-1 rounded-full text-white" style="background:#9E3B4D;">NEW ARRIVAL</span>` : ''}
+            </div>
+            <button onclick="event.stopPropagation(); state.wishlist.has('${p.id}') ? state.wishlist.delete('${p.id}') : state.wishlist.add('${p.id}'); render();" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/90 flex items-center justify-center text-sm shadow" style="color:${wish ? '#9E3B4D' : '#2B1710'};">${wish ? '♥' : '♡'}</button>
+
+            <!-- Bottom Clean Editorial Overlay -->
+            <div class="absolute inset-x-0 bottom-0 p-4 text-white space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-[var(--success)] text-white">${p.rating} ★</span>
+                <button onclick="event.stopPropagation(); openProductModal('${p.id}', '360')" class="text-xs font-extrabold px-2.5 py-1 rounded-full bg-black/65 border border-white/25 text-[#F3D49C]">↻ 360° 3D</button>
+              </div>
+              <h3 class="text-lg font-black leading-tight">${p.name}</h3>
+              <div class="flex items-center justify-between gap-2 pt-0.5">
+                <div class="flex items-baseline gap-2">
+                  <span class="text-lg font-black text-[#F3D49C]">${inr(p.price)}</span>
+                  <span class="text-xs line-through opacity-75">${inr(p.mrp)}</span>
+                  <span class="text-xs font-bold text-[#8CF0B6]">${discPct(p)}% off</span>
+                </div>
+                <span class="text-xs font-extrabold px-3 py-1.5 rounded-xl" style="background:#D2964B; color:#2B1710;">Inspect &amp; Book →</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    function renderUserWishlist() {
+      const items = state.products.filter(p => state.wishlist.has(p.id));
+      if (!items.length) return `<div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-8 text-center text-xs text-[var(--muted-foreground)]">Your wishlist is empty.</div>`;
+      return `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">${items.map(p => renderProductCard(p)).join('')}</div>`;
+    }
+
+    function renderUserBag() {
+      if (!state.cart.length) {
+        return `<div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-8 text-center space-y-3"><div class="text-sm font-bold">Your bag is empty</div><button onclick="setTab('home')" class="text-xs font-bold px-4 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Explore Chocolates</button></div>`;
+      }
+      const subtotal = state.cart.reduce((s, i) => s + i.unitPrice * i.qty, 0);
+      const fee = subtotal >= 999 ? 0 : 60;
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-7 space-y-3">
+            ${state.cart.map(i => `
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <img src="${resolveMediaUrl(i.imageSrc)}" class="w-14 h-14 rounded-xl object-cover border border-[var(--border)]" />
+                  <div>
+                    <div class="text-sm font-bold">${i.title}</div>
+                    <div class="text-xs text-[var(--muted-foreground)]">${(byId(SEAL_TYPES, i.sealId) || SEAL_TYPES[0]).label}</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="const idx=state.cart.findIndex(x=>x.id==='${i.id}'); state.cart[idx].qty--; if(state.cart[idx].qty<=0)state.cart.splice(idx,1); render();" class="w-7 h-7 rounded-lg border border-[var(--border)] text-xs font-bold">-</button>
+                  <span class="text-xs font-bold">${i.qty}</span>
+                  <button onclick="const idx=state.cart.findIndex(x=>x.id==='${i.id}'); state.cart[idx].qty++; render();" class="w-7 h-7 rounded-lg border border-[var(--border)] text-xs font-bold">+</button>
+                  <span class="text-sm font-bold ml-2">${inr(i.unitPrice * i.qty)}</span>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <form onsubmit="openRazorpayCheckout(event)" class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 h-fit">
+            <h3 class="text-sm font-bold">Delivery &amp; Razorpay Checkout</h3>
+            <div class="text-xs space-y-1">
+              <div class="flex justify-between"><span>Subtotal</span><span>${inr(subtotal)}</span></div>
+              <div class="flex justify-between"><span>Cold-Pack Delivery</span><span>${fee === 0 ? 'FREE' : inr(fee)}</span></div>
+              <div class="flex justify-between font-extrabold text-sm pt-2 border-t border-[var(--card-border)]"><span>Total</span><span>${inr(subtotal + fee)}</span></div>
+            </div>
+            <input id="ckName" required value="${state.customerProfile?.name || ''}" placeholder="Full Name" class="w-full text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+            <input id="ckPhone" required value="${state.customerProfile?.phone || ''}" placeholder="Phone Number" class="w-full text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+            <textarea id="ckAddr" required rows="2" placeholder="Delivery Address" class="w-full text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]"></textarea>
+            <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl text-white" style="background:#072654;">Pay with Razorpay • ${inr(subtotal + fee)}</button>
+          </form>
+        </div>
+      `;
+    }
+
+    function renderUserOrders() {
+      return `
+        <div class="space-y-4">
+          ${state.orders.map(o => {
+            const st = ORDER_STAGES[o.stageIdx] || ORDER_STAGES[0];
+            return `
+              <div class="bg-[var(--card)] border-2 ${state.highlightedOrderId === o.id ? 'anim-order-blink' : 'border-[var(--border)]'} rounded-2xl p-4 space-y-3">
+                <div class="flex items-center justify-between flex-wrap gap-2">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-base font-extrabold">${o.code}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] font-bold">${o.sealCode}</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-[#072654] text-white font-bold">${o.payMethod}</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <button onclick="openInvoiceModal('${o.id}')" class="text-xs font-bold px-2.5 py-1 rounded-lg border border-[var(--border)]">View Bill</button>
+                    <span class="text-base font-extrabold">${inr(o.total)}</span>
+                  </div>
+                </div>
+                <div class="text-xs text-[var(--muted-foreground)]">${o.customer} • ${o.address} • ETA: <strong>${st.eta}</strong></div>
+                ${renderDeliveryMap(o)}
+                <div class="grid grid-cols-2 sm:grid-cols-6 gap-1.5">
+                  ${ORDER_STAGES.map((s, idx) => `<div class="p-2 rounded-xl border text-xs ${idx <= o.stageIdx ? 'border-[var(--success)] bg-[var(--content)] font-bold' : 'border-[var(--border)] opacity-50'}">${idx <= o.stageIdx ? '✓ ' : ''}${s.label}</div>`).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderUserHelp() {
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <form onsubmit="event.preventDefault(); const msg=document.getElementById('hMsg').value.trim(); if(!msg)return; const t={id:'TKT-'+(state.tickets.length+1), topic:document.getElementById('hTopic').value, order:document.getElementById('hOrder').value||'General', msg}; fetch('/api/tickets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(t)}); state.tickets.unshift(t); showToast('Support ticket sent!'); render();" class="lg:col-span-6 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+            <h2 class="text-base font-extrabold">24/7 Customer Help &amp; Care</h2>
+            <select id="hTopic" class="w-full text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+              <option>Order &amp; Live Tracking</option>
+              <option>Razorpay Payment / Refund</option>
+              <option>Melt-Free Cold Pack Guarantee</option>
+              <option>Custom Foil Seal / Bulk Orders</option>
+            </select>
+            <input id="hOrder" placeholder="Order ID (optional, e.g. ORD-4019)" class="w-full text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+            <textarea id="hMsg" required rows="3" placeholder="How can we help you?" class="w-full text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]"></textarea>
+            <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Submit Help Request</button>
+          </form>
+          <div class="lg:col-span-6 space-y-3">
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-2">
+              <h3 class="text-sm font-bold">Instant Guarantees &amp; FAQ</h3>
+              <p class="text-xs text-[var(--muted-foreground)]">• <strong>100% Melt-Free Guarantee:</strong> Cold-pack delivery; instant replacement if melted.</p>
+              <p class="text-xs text-[var(--muted-foreground)]">• <strong>Tamper-Evident Foil Seal:</strong> Every bar carries a unique SEAL code.</p>
+              <p class="text-xs text-[var(--muted-foreground)]">• <strong>Razorpay Instant Refunds:</strong> Refunds processed in 1–3 hours for cancelled orders.</p>
+            </div>
+            ${state.tickets.length ? `
+              <div class="flex items-center justify-between pt-1">
+                <span class="text-xs font-bold text-[var(--muted-foreground)]">Submitted Tickets (${state.tickets.length})</span>
+                <button onclick="state.tickets=[]; render(); showToast('Cleared help list');" class="text-xs font-bold px-2.5 py-1 rounded-lg border border-[var(--border)] text-[var(--error)]">Clear All</button>
+              </div>
+            ` : ''}
+            ${state.tickets.map((t, idx) => `<div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex items-start justify-between gap-2"><div><div class="text-xs font-bold">${t.id} • ${t.topic} (${t.order})</div><p class="text-xs text-[var(--muted-foreground)] mt-1">${t.msg}</p></div><button onclick="state.tickets.splice(${idx},1); render();" class="text-xs font-bold px-2.5 py-1 rounded-lg border border-[var(--border)] text-[var(--error)] shrink-0">Clear</button></div>`).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // ADMIN PANELS
+    function renderAdminDashboard() {
+      const pendingOrders = state.orders.filter(o => o.stageIdx < ORDER_STAGES.length - 1);
+      const completedOrders = state.orders.filter(o => o.stageIdx >= ORDER_STAGES.length - 1);
+      const now = Date.now();
+      const weekOrders = state.orders.filter(o => !o.createdAt || (now - new Date(o.createdAt).getTime()) <= 7 * 86400000);
+      const weeklyRevenue = weekOrders.reduce((s, o) => s + o.total, 0);
+      const weeklyUnits = weekOrders.reduce((s, o) => s + (o.items || []).reduce((a, b) => a + b.qty, 0), 0);
+      const activeReels = state.reels.filter(r => r.active).length;
+      const newArrivalsCount = state.products.filter(p => p.isNewArrival).length;
+      const adminGreeting = state.adminLoginCount <= 1
+        ? `Hi, ${state.adminDisplayName}!`
+        : `Welcome Back, ${state.adminDisplayName}!`;
+
+      return `
+        <div class="space-y-4">
+          <!-- Hero Welcome & Quick Actions -->
+          <section class="rounded-2xl p-5 border border-[var(--border)] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4" style="background: linear-gradient(135deg, #2B1710 0%, #5B3120 100%);">
+            <div class="space-y-1">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-[#F3D49C]">Chocoletty Treat • Command Dashboard (${state.adminLoginCount <= 1 ? 'First Visit' : `Visit #${state.adminLoginCount}`})</div>
+              <h2 class="text-xl font-black">${adminGreeting}</h2>
+              <p class="text-xs opacity-90">Monitor live orders, weekly chocolate dispatches, Reels, and store catalog at a glance.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="setTab('orders')" class="text-xs font-black px-3.5 py-2.5 rounded-xl" style="background:#D2964B; color:#2B1710;">Live Orders (${pendingOrders.length})</button>
+              <button onclick="setTab('products')" class="text-xs font-bold px-3.5 py-2.5 rounded-xl bg-white/15 border border-white/25">+ Add Product</button>
+              <button onclick="setTab('reels')" class="text-xs font-bold px-3.5 py-2.5 rounded-xl bg-white/15 border border-white/25">+ Upload Reel</button>
+            </div>
+          </section>
+
+          <!-- Top KPI Summary Cards -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div onclick="setTab('orders')" class="cursor-pointer bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 hover:opacity-95">
+              <div class="text-xs text-[var(--muted-foreground)] font-semibold">Pending Orders</div>
+              <div class="text-2xl font-black mt-1 ${pendingOrders.length ? 'text-[#9E3B4D]' : 'text-[var(--success)]'}">${pendingOrders.length}</div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-1">${completedOrders.length} completed</div>
+            </div>
+            <div onclick="setTab('billing')" class="cursor-pointer bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 hover:opacity-95">
+              <div class="text-xs text-[var(--muted-foreground)] font-semibold">This Week Sold</div>
+              <div class="text-2xl font-black mt-1">${weeklyUnits} bars</div>
+              <div class="text-xs text-[var(--success)] font-bold mt-1">${inr(weeklyRevenue)} revenue</div>
+            </div>
+            <div onclick="setTab('products')" class="cursor-pointer bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 hover:opacity-95">
+              <div class="text-xs text-[var(--muted-foreground)] font-semibold">Catalog &amp; New Arrivals</div>
+              <div class="text-2xl font-black mt-1">${state.products.length}</div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-1">${newArrivalsCount} New Arrivals live</div>
+            </div>
+            <div onclick="setTab('reels')" class="cursor-pointer bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 hover:opacity-95">
+              <div class="text-xs text-[var(--muted-foreground)] font-semibold">Reels &amp; Help</div>
+              <div class="text-2xl font-black mt-1">${activeReels} Reels</div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-1">${state.tickets.length} help ticket(s)</div>
+            </div>
+          </div>
+
+          <!-- Two-Column Live Pending Queue + Quick Navigation -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 class="text-sm font-extrabold">Live Pending Orders Queue</h3>
+                <button onclick="setTab('orders')" class="text-xs font-bold text-[var(--link)]">Open Real Map Tracker →</button>
+              </div>
+              ${pendingOrders.length === 0 ? `<p class="text-xs text-[var(--muted-foreground)]">All caught up — no pending orders right now.</p>` : pendingOrders.map(o => {
+                const st = ORDER_STAGES[o.stageIdx] || ORDER_STAGES[0];
+                return `
+                  <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div class="text-xs font-extrabold">${o.code} • ${o.customer} • ${inr(o.total)}</div>
+                      <div class="text-xs text-[var(--muted-foreground)]">${st.label} (${st.pct}%) • ${o.address}</div>
+                    </div>
+                    <button onclick="viewAlertedOrder('${o.id}')" class="text-xs font-bold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)]">Track / Update</button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-2.5">
+              <h3 class="text-sm font-extrabold">Admin Pages</h3>
+              <button onclick="setTab('products')" class="w-full text-left p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs font-bold flex justify-between"><span>1. Products, 3D Models &amp; New Arrivals</span><span>→</span></button>
+              <button onclick="setTab('reels')" class="w-full text-left p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs font-bold flex justify-between"><span>2. Shoppable Reels Playlist (${activeReels})</span><span>→</span></button>
+              <button onclick="setTab('orders')" class="w-full text-left p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs font-bold flex justify-between"><span>3. Live Map Tracker &amp; Orders</span><span>→</span></button>
+              <button onclick="setTab('billing')" class="w-full text-left p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs font-bold flex justify-between"><span>4. Billing, GST &amp; Weekly Sales</span><span>→</span></button>
+              <button onclick="setTab('tickets')" class="w-full text-left p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs font-bold flex justify-between"><span>5. Customer Help Tickets (${state.tickets.length})</span><span>→</span></button>
+              <button onclick="setTab('security')" class="w-full text-left p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs font-bold flex justify-between"><span>6. Admin Security &amp; Passcode</span><span>→</span></button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdminProducts() {
+      const ed = state.editingProductId ? byId(state.products, state.editingProductId) : null;
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <form onsubmit="saveAdminProduct(event)" class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3 h-fit">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-extrabold">${ed ? `Edit: ${ed.name}` : 'Add Chocolate + 3D Model + Media'}</h2>
+              ${ed ? `<button type="button" onclick="state.editingProductId=null; state.pendingGallery=[]; state.pendingProductVideo=null; state.removeExistingProductVideo=false; render();" class="text-xs font-bold text-[var(--link)]">Cancel</button>` : ''}
+            </div>
+            <input id="pName" required value="${ed ? ed.name : ''}" placeholder="Product Name" class="w-full text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+            <input id="pSub" value="${ed ? ed.subtitle : ''}" placeholder="Subtitle" class="w-full text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+            <textarea id="pDesc" rows="2" placeholder="Description" class="w-full text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]">${ed ? ed.desc : ''}</textarea>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="pCat" class="text-xs px-2.5 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+                ${['Signature Bars', 'Truffle Boxes', 'Gift Hampers'].map(c => `<option value="${c}" ${ed && ed.cat === c ? 'selected' : ''}>${c}</option>`).join('')}
+              </select>
+              <select id="pCocoa" class="text-xs px-2.5 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+                ${COCOA_BASES.map(b => `<option value="${b.id}" ${ed && ed.cocoaId === b.id ? 'selected' : ''}>${b.label}</option>`).join('')}
+              </select>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <select id="pSeal" class="text-xs px-2 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+                ${SEAL_TYPES.map(s => `<option value="${s.id}" ${ed && ed.sealId === s.id ? 'selected' : ''}>${s.badge}</option>`).join('')}
+              </select>
+              <select id="pModelStyle" class="text-xs px-2 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+                <option value="kunafa" ${ed?.modelStyle==='kunafa'?'selected':''}>3D Kunafa Bar</option>
+                <option value="bar" ${ed?.modelStyle==='bar'?'selected':''}>3D Classic Bar</option>
+                <option value="hazelnut" ${ed?.modelStyle==='hazelnut'?'selected':''}>3D Hazelnut Bar</option>
+                <option value="ruby" ${ed?.modelStyle==='ruby'?'selected':''}>3D Ruby Berry</option>
+                <option value="truffle" ${ed?.modelStyle==='truffle'?'selected':''}>3D Truffle Box</option>
+              </select>
+              <select id="pStudioImg" class="text-xs px-2 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+                ${STUDIO_IMAGES.map(img => `<option value="${img.src}" ${ed && ed.images[0] === img.src ? 'selected' : ''}>${img.label}</option>`).join('')}
+              </select>
+            </div>
+            <div class="p-3 rounded-xl border border-[var(--border)] bg-[var(--content)] space-y-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <label class="cursor-pointer text-xs font-bold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)]">+ Upload Images <input type="file" accept="image/*" multiple onchange="handleProductMultiImages(this)" class="hidden" /></label>
+                <label class="cursor-pointer text-xs font-bold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)]">+ Upload Video <input type="file" accept="video/*" onchange="handleProductVideoUpload(this)" class="hidden" /></label>
+              </div>
+              <div id="adminGalleryPreview" class="flex gap-1.5 flex-wrap"></div>
+              <div id="prodVideoWrap" class="flex items-center justify-between gap-2 flex-wrap">
+                <span id="prodVideoLabel" class="text-xs text-[var(--muted-foreground)]">${state.removeExistingProductVideo ? 'Video removed (click Save Product)' : (state.pendingProductVideo ? state.pendingProductVideo.name : (ed?.videoName || 'No product video uploaded'))}</span>
+                ${(!state.removeExistingProductVideo && (state.pendingProductVideo || ed?.videoUrl)) ? `<button type="button" onclick="clearFormProductVideo()" class="text-xs font-bold px-2.5 py-1 rounded-lg border border-[var(--border)] text-[var(--error)] bg-[var(--card)]">Remove Video ✕</button>` : ''}
+              </div>
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+              <label class="text-xs font-semibold">Sell ₹<input id="pPrice" type="number" value="${ed ? ed.price : 499}" class="mt-1 w-full text-xs px-2 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)]" /></label>
+              <label class="text-xs font-semibold">MRP ₹<input id="pMrp" type="number" value="${ed ? ed.mrp : 620}" class="mt-1 w-full text-xs px-2 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)]" /></label>
+              <label class="text-xs font-semibold">Grams<input id="pWeight" type="number" value="${ed ? ed.weight : 180}" class="mt-1 w-full text-xs px-2 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)]" /></label>
+              <label class="text-xs font-semibold">Stock<input id="pStock" type="number" value="${ed ? ed.stock : 25}" class="mt-1 w-full text-xs px-2 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)]" /></label>
+            </div>
+            <label class="flex items-center gap-2 text-xs font-bold cursor-pointer"><input id="pNewArrival" type="checkbox" ${!ed || ed.isNewArrival ? 'checked' : ''} /> Show in User App "NEW ARRIVALS"</label>
+            <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">${ed ? 'Save Product' : 'Publish Product'}</button>
+          </form>
+          <div class="lg:col-span-7 space-y-3">
+            ${state.products.map(p => `
+              <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <img src="${resolveMediaUrl(p.images[0])}" class="w-16 h-16 rounded-xl object-cover shrink-0 border border-[var(--border)]" />
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-sm font-extrabold truncate">${p.name}</span>
+                      ${p.isNewArrival ? `<span class="text-xs font-bold px-2 py-0.5 rounded bg-[#9E3B4D] text-white">NEW</span>` : ''}
+                    </div>
+                    <div class="text-xs text-[var(--muted-foreground)]">${inr(p.price)} (${discPct(p)}% off) • 3D: ${p.modelStyle || 'bar'} • Stock: ${p.stock}</div>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button onclick="const pr=byId(state.products,'${p.id}'); pr.isNewArrival=!pr.isNewArrival; adminSyncSave(); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border ${p.isNewArrival ? 'border-[#9E3B4D] text-[#9E3B4D]' : 'border-[var(--border)]'}">${p.isNewArrival ? '★ New' : '+ New'}</button>
+                  <button onclick="state.editingProductId='${p.id}'; state.pendingGallery=[]; state.pendingProductVideo=null; state.removeExistingProductVideo=false; render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--border)]">Edit</button>
+                  ${p.videoUrl ? `<button onclick="const pr=byId(state.products,'${p.id}'); pr.videoUrl=null; pr.videoName=null; adminSyncSave(); showToast('Product video removed!'); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)]">Remove Video</button>` : ''}
+                  <button onclick="state.products=state.products.filter(x=>x.id!=='${p.id}'); adminSyncSave(); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)]">Delete</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdminReels() {
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4 h-fit">
+            <h2 class="text-base font-extrabold">Shoppable Reels Playlist Uploader</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Link a chocolate product to your Reel video — customers watching it in User App can tap it to inspect &amp; buy right away.</p>
+            <label class="block text-xs font-bold">Chocolate Featured in New Reel(s)
+              <select id="reelLinkedProd" class="mt-1 w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+                ${state.products.map(p => `<option value="${p.id}">${p.name} (${inr(p.price)})</option>`).join('')}
+              </select>
+            </label>
+            <label class="block cursor-pointer p-5 rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--content)] text-center space-y-1">
+              <div class="text-sm font-bold">Upload Multiple Reel Videos (.mp4 / .webm)</div>
+              <input type="file" accept="video/*" multiple onchange="handleAdminReelsUpload(this)" class="hidden" />
+            </label>
+            <label class="flex items-center gap-2 text-xs font-bold cursor-pointer">
+              <input type="checkbox" ${state.reelsSoundEnabled ? 'checked' : ''} onchange="state.reelsSoundEnabled=this.checked; adminSyncSave(); render();" />
+              Play Reels With Sound in User Link
+            </label>
+          </div>
+          <div class="lg:col-span-7 space-y-2.5">
+            ${state.reels.map((r, idx) => {
+              const lp = byId(state.products, r.linkedProductId);
+              return `
+                <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <span class="text-xs font-black px-2 py-1 rounded-lg bg-[var(--secondary)]">#${idx + 1}</span>
+                    <div class="min-w-0">
+                      <div class="text-sm font-extrabold truncate">${r.title}</div>
+                      <div class="text-xs text-[var(--muted-foreground)] truncate">${r.fileName} • Linked: <strong>${lp ? lp.name : 'Auto'}</strong></div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <select onchange="state.reels[${idx}].linkedProductId=this.value; adminSyncSave(); render();" class="text-xs px-2 py-1 rounded-lg bg-[var(--content)] border border-[var(--border)] max-w-[140px]">
+                      ${state.products.map(p => `<option value="${p.id}" ${r.linkedProductId === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}
+                    </select>
+                    ${idx > 0 ? `<button onclick="const [item]=state.reels.splice(${idx},1); state.reels.unshift(item); adminSyncSave(); showToast('Moved to #1 Live Now!'); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)]">Play #1</button>` : `<span class="text-xs font-extrabold px-2 py-1 rounded bg-[#D2964B] text-[#2B1710]">LIVE #1</span>`}
+                    <button onclick="state.reels[${idx}].active=!state.reels[${idx}].active; adminSyncSave(); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border ${r.active ? 'border-[var(--success)] text-[var(--success)]' : 'border-[var(--border)]'}">${r.active ? 'Active' : 'Paused'}</button>
+                    <button onclick="state.reels.splice(${idx},1); adminSyncSave(); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)]">Remove</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    async function clearCompletedOrders() {
+      const completedCount = state.orders.filter(o => o.stageIdx >= ORDER_STAGES.length - 1).length;
+      if (!completedCount) return;
+      state.orders = state.orders.filter(o => o.stageIdx < ORDER_STAGES.length - 1);
+      await adminSyncSave();
+      showToast(`Cleared ${completedCount} completed order(s)`);
+      render();
+    }
+
+    function renderAdminOrders() {
+      const pendingOrders = state.orders.filter(o => o.stageIdx < ORDER_STAGES.length - 1);
+      const completedOrders = state.orders.filter(o => o.stageIdx >= ORDER_STAGES.length - 1);
+      const list = state.adminOrderFilter === 'pending'
+        ? pendingOrders
+        : state.adminOrderFilter === 'completed'
+          ? completedOrders
+          : state.orders;
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="state.adminOrderFilter='pending'; render();" class="text-xs font-bold px-3 py-1.5 rounded-xl border ${state.adminOrderFilter==='pending' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--content)] border-[var(--border)]'}">Pending (${pendingOrders.length})</button>
+              <button onclick="state.adminOrderFilter='completed'; render();" class="text-xs font-bold px-3 py-1.5 rounded-xl border ${state.adminOrderFilter==='completed' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--content)] border-[var(--border)]'}">Completed (${completedOrders.length})</button>
+              <button onclick="state.adminOrderFilter='all'; render();" class="text-xs font-bold px-3 py-1.5 rounded-xl border ${state.adminOrderFilter==='all' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'bg-[var(--content)] border-[var(--border)]'}">All (${state.orders.length})</button>
+            </div>
+            ${completedOrders.length ? `
+              <button onclick="clearCompletedOrders()" class="text-xs font-extrabold px-3.5 py-2 rounded-xl text-white" style="background:#9E3B4D;">Clear All Completed (${completedOrders.length})</button>
+            ` : ''}
+          </div>
+
+          ${list.length === 0 ? `
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-8 text-center text-xs text-[var(--muted-foreground)]">
+              No orders in this filter.
+            </div>
+          ` : list.map(o => {
+            const st = ORDER_STAGES[o.stageIdx] || ORDER_STAGES[0];
+            const next = ORDER_STAGES[o.stageIdx + 1];
+            const pct = Math.round(orderProgressFraction(o) * 100);
+            const isCompleted = o.stageIdx >= ORDER_STAGES.length - 1;
+            return `
+              <div class="bg-[var(--card)] border-2 ${state.highlightedOrderId === o.id ? 'anim-order-blink' : 'border-[var(--border)]'} rounded-2xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-sm font-extrabold">${o.code} • ${o.customer} (${o.payMethod})</span>
+                      <span class="text-xs font-bold px-2 py-0.5 rounded-full ${isCompleted ? 'bg-[var(--success)] text-white' : 'bg-[var(--secondary)] text-[#2B1710]'}">${isCompleted ? 'COMPLETED' : 'PENDING'}</span>
+                    </div>
+                    <div class="text-xs text-[var(--muted-foreground)]">${o.address} • Current: <strong>${st.label} (${pct}%)</strong></div>
+                  </div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <button onclick="openInvoiceModal('${o.id}')" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-[var(--border)]">Invoice</button>
+                    <button ${!next ? 'disabled' : ''} onclick="const ord=byId(state.orders,'${o.id}'); if(ord&&ord.stageIdx<ORDER_STAGES.length-1){ord.stageIdx++; ord.customPct=ORDER_STAGES[ord.stageIdx].pct; ord.courierNote=ORDER_STAGES[ord.stageIdx].hub; adminSyncSave();} render();" class="text-xs font-bold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] disabled:opacity-40">${next ? `Advance → ${next.label}` : 'Delivered'}</button>
+                    ${isCompleted ? `<button onclick="state.orders=state.orders.filter(x=>x.id!=='${o.id}'); adminSyncSave(); render();" class="text-xs font-bold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)]">Remove</button>` : ''}
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                  <label class="sm:col-span-4 text-xs font-bold flex items-center gap-2 bg-[var(--content)] px-3 py-2 rounded-xl border border-[var(--border)]">
+                    <span>Map Pin: ${pct}%</span>
+                    <input type="range" min="0" max="100" step="2" value="${pct}" oninput="const ord=byId(state.orders,'${o.id}'); ord.customPct=parseInt(this.value,10); if(ord.customPct>=100)ord.stageIdx=5;" onchange="adminSyncSave(); render();" class="flex-1 accent-[#2B1710]" />
+                  </label>
+                  <div class="sm:col-span-8 flex gap-2">
+                    <input id="note_${o.id}" value="${o.courierNote || ''}" placeholder="Live GPS / Courier Note..." class="flex-1 text-xs px-3 py-2 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+                    <button onclick="const ord=byId(state.orders,'${o.id}'); ord.courierNote=document.getElementById('note_${o.id}').value; adminSyncSave(); showToast('Tracker map updated!'); render();" class="text-xs font-bold px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--content)]">Update Map</button>
+                  </div>
+                </div>
+
+                ${renderDeliveryMap(o)}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    function renderAdminBilling() {
+      const now = Date.now();
+      const weekOrders = state.orders.filter(o => !o.createdAt || (now - new Date(o.createdAt).getTime()) <= 7 * 86400000);
+      const weeklyRevenue = weekOrders.reduce((s, o) => s + o.total, 0);
+      const weeklyUnits = weekOrders.reduce((s, o) => s + (o.items || []).reduce((a, b) => a + b.qty, 0), 0);
+      const weeklyGst = Math.round(weeklyRevenue * 0.05);
+
+      const productTotals = {};
+      weekOrders.forEach(o => (o.items || []).forEach(i => {
+        productTotals[i.title] = (productTotals[i.title] || 0) + i.qty;
+      }));
+      const topProducts = Object.entries(productTotals).sort((a, b) => b[1] - a[1]);
+
+      return `
+        <div class="space-y-4">
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4">
+              <div class="text-xs text-[var(--muted-foreground)] font-semibold">This Week Products Sold</div>
+              <div class="text-2xl font-black mt-1">${weeklyUnits} units</div>
+              <div class="text-xs text-[var(--success)] font-bold mt-1">Across ${weekOrders.length} orders</div>
+            </div>
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4">
+              <div class="text-xs text-[var(--muted-foreground)] font-semibold">This Week Revenue</div>
+              <div class="text-2xl font-black mt-1">${inr(weeklyRevenue)}</div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-1">Razorpay &amp; COD</div>
+            </div>
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4">
+              <div class="text-xs text-[var(--muted-foreground)] font-semibold">Weekly GST (5%)</div>
+              <div class="text-2xl font-black mt-1">${inr(weeklyGst)}</div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-1">2.5% CGST + 2.5% SGST</div>
+            </div>
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4">
+              <div class="text-xs text-[var(--muted-foreground)] font-semibold">Avg Order Value</div>
+              <div class="text-2xl font-black mt-1">${inr(weekOrders.length ? weeklyRevenue / weekOrders.length : 0)}</div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-1">7-day rolling</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+              <h3 class="text-sm font-extrabold">Products Dispatched This Week</h3>
+              ${topProducts.length ? topProducts.map(([title, qty]) => `
+                <div class="flex items-center justify-between text-xs p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+                  <span class="font-bold">${title}</span>
+                  <span class="font-black px-2 py-0.5 rounded bg-[var(--secondary)]">${qty} sold</span>
+                </div>
+              `).join('') : `<p class="text-xs text-[var(--muted-foreground)]">No units sold this week yet.</p>`}
+            </div>
+
+            <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+              <h3 class="text-sm font-extrabold">Billing &amp; Customer Tax Invoices</h3>
+              ${state.orders.map(o => `
+                <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs">
+                  <div>
+                    <div class="font-extrabold">INV-${o.code} • ${o.customer}</div>
+                    <div class="text-[var(--muted-foreground)]">${o.payMethod} (${o.payId}) • ${new Date(o.createdAt || Date.now()).toLocaleDateString()}</div>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-black">${inr(o.total)}</span>
+                    <button onclick="openInvoiceModal('${o.id}')" class="font-bold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)]">View / Print Bill</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdminTickets() {
+      if (!state.tickets.length) {
+        return `<div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-8 text-center text-xs text-[var(--muted-foreground)]">No customer help tickets. All resolved!</div>`;
+      }
+      return `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3">
+            <span class="text-xs font-extrabold">Customer Help Tickets (${state.tickets.length})</span>
+            <button onclick="state.tickets=[]; adminSyncSave(); showToast('All help tickets cleared!'); render();" class="text-xs font-extrabold px-3.5 py-2 rounded-xl text-white" style="background:#9E3B4D;">Clear All Help (${state.tickets.length})</button>
+          </div>
+          ${state.tickets.map((t, idx) => `
+            <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-sm font-bold">${t.id} • ${t.topic} (Order: ${t.order})</div>
+                <p class="text-xs text-[var(--muted-foreground)] mt-1">${t.msg}</p>
+              </div>
+              <button onclick="state.tickets.splice(${idx},1); adminSyncSave(); showToast('Ticket cleared!'); render();" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-[var(--border)] text-[var(--error)]">Resolve &amp; Clear</button>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderAdminSecurity() {
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div class="lg:col-span-6 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+            <h2 class="text-base font-extrabold">Create New Admin / Staff Account</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Give each person their own Name, Username &amp; Password. Their 1st login greets <strong>"Hi, Name!"</strong> and 2nd+ login greets <strong>"Welcome Back, Name!"</strong>.</p>
+            <form onsubmit="createNewAdminAccount(event)" class="space-y-3">
+              <input id="newAccName" type="text" required placeholder="Person's Name (e.g. Priya)" class="w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              <input id="newAccUser" type="text" required minlength="3" placeholder="Username (e.g. priya)" class="w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              <input id="newAccPass" type="password" required minlength="4" placeholder="Password (min 4 chars)" class="w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">+ Create Account</button>
+            </form>
+            ${state.adminAccounts.length ? `
+              <div class="pt-3 border-t border-[var(--border)] space-y-2">
+                <div class="text-xs font-extrabold">Existing Admin Accounts (${state.adminAccounts.length})</div>
+                ${state.adminAccounts.map(a => `
+                  <div class="flex items-center justify-between text-xs p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+                    <div>
+                      <strong>${a.displayName}</strong> (@${a.username}) • Logins: <strong>${a.loginCount}</strong>
+                    </div>
+                    ${a.username.toLowerCase() !== (state.adminUsername || '').toLowerCase()
+                      ? `<button onclick="deleteAdminAccount('${a.username}')" class="font-bold text-[var(--error)]">Remove</button>`
+                      : `<span class="text-[var(--success)] font-bold">You</span>`}
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="lg:col-span-6 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3 h-fit">
+            <h2 class="text-base font-extrabold">My Profile &amp; Security</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Update your own Display Name, Username, or Password.</p>
+            <form onsubmit="changeAdminPassword(event)" class="space-y-3">
+              <label class="block text-xs font-bold">Display Name (shown in Hi / Welcome Back)
+                <input id="newAdminDisplay" type="text" required value="${state.adminDisplayName || 'Admin'}" class="mt-1 w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              </label>
+              <label class="block text-xs font-bold">Username
+                <input id="newAdminUser" type="text" required minlength="3" value="${state.adminUsername || 'admin'}" class="mt-1 w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              </label>
+              <label class="block text-xs font-bold">New Password (leave blank to keep current)
+                <input id="newAdminPw" type="password" placeholder="Optional new password" class="mt-1 w-full text-xs px-3 py-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]" />
+              </label>
+              <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">Save My Profile</button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    loadCachedOfflineState();
+    hydrateOfflineBlobsFromIdb();
+    renderLogo();
+    render();
+    updateOfflineBanner();
+    verifyAdminSession();
+    syncLoad(true);
+    setInterval(() => syncLoad(false), 3000);
+
+    window.addEventListener('online', () => { state.isOffline = false; syncLoad(true); flushOfflineAdminChanges(); });
+    window.addEventListener('offline', () => { state.isOffline = true; updateOfflineBanner(); });
+    window.addEventListener('storage', (e) => {
+      if (e.key === OFFLINE_STATE_KEY) {
+        loadCachedOfflineState();
+        hydrateOfflineBlobsFromIdb();
+        renderLogo();
+        render();
+      }
+    });
+    if (syncChannel) {
+      syncChannel.onmessage = () => {
+        loadCachedOfflineState();
+        hydrateOfflineBlobsFromIdb();
+        renderLogo();
+        render();
+      };
+    }
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      render();
+    });
+    if ('serviceWorker' in navigator && location.protocol !== 'file:' && !window.CHOCOLETTY_OFFLINE_BUNDLE) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(() => {
+        requestSwVideoPrecache();
+      }).catch(() => {});
+    }
+  </script>
+</body>
+</html>

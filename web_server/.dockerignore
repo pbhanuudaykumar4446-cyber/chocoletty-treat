@@ -1,0 +1,5 @@
+build/
+data/admin_accounts.jsonl
+data/admin_config.json
+data/customers.jsonl
+data/*.tmp

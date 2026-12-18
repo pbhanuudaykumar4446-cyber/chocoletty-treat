@@ -1,0 +1,7 @@
+﻿Chocoletty Treat - Latest Live Links (Updated 2026-12-18 09:27:57)
+Customer Storefront: https://parameters-frequently-cells-loaded.trycloudflare.com/user
+Admin Panel:         https://parameters-frequently-cells-loaded.trycloudflare.com/admin
+Offline File Download: https://parameters-frequently-cells-loaded.trycloudflare.com/chocoletty-offline.html?download=1
+
+Note: Quick Cloudflare links stay online while this PC & tunnel remain running.
+For offline viewing anytime, open 01_Start_Here\Chocoletty_Treat_Offline.html or install the PWA!

@@ -1,0 +1,17 @@
+name: chocoletty_core
+description: Shared domain models, chocolate making & sealing workflow engine, store state, and theme for Chocoletty Treat.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+  flutter: ">=3.16.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0

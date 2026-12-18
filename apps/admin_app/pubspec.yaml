@@ -1,0 +1,24 @@
+name: chocoletty_admin_app
+description: Chocoletty Treat Admin & Chocolatier App - Manage recipes, bean-to-bar making batches, foil sealing QA, inventory, and orders.
+version: 1.0.0+1
+publish_to: none
+
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+  flutter: ">=3.16.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  chocoletty_core:
+    path: ../../packages/chocoletty_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/

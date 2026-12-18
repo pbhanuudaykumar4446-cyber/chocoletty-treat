@@ -1,0 +1,24 @@
+name: chocoletty_user_app
+description: Chocoletty Treat Customer App - Browse chocolates, craft custom bars, customize foil seals, and track making & sealing live.
+version: 1.0.0+1
+publish_to: none
+
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+  flutter: ">=3.16.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  chocoletty_core:
+    path: ../../packages/chocoletty_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
