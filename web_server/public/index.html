@@ -207,6 +207,9 @@
       return {
         logoDataUrl: null,
         reelsSoundEnabled: true,
+        upiId: '',
+        upiName: 'Chocoletty Treat',
+        upiQrUrl: null,
         reels: [
           { id: 'reel-1', title: 'Silk Tempering at 31.5°C', subtitle: 'Single-origin 70% dark chocolate poured & tempered fresh.', fileName: 'reel_01_tempering.mp4', videoUrl: null, previewImg: '/assets/dark_bar.jpg', linkedProductId: 'prod-1', active: true },
           { id: 'reel-2', title: 'Dubai Kunafa Pistachio Crunch', subtitle: 'Crispy golden kataifi & pistachio cream inside velvety milk chocolate.', fileName: 'reel_02_kunafa.mp4', videoUrl: null, previewImg: '/assets/kunafa_bar.jpg', linkedProductId: 'prod-kunafa', active: true },
@@ -286,7 +289,9 @@
       modalImgIdx: 0,
       view3d: { yaw: 0.48, pitch: 0.38, zoom: 1.0, peel: 0.85, autoSpin: true },
       razorpayMethod: 'UPI (GPay / PhonePe / Paytm)',
-      paymentOption: 'razorpay',
+      paymentOption: 'upi',
+      upiUtrInput: '',
+      upiQrUploading: false,
       razorpayConfig: { configured: false, keyId: null, mode: null, webhookConfigured: false, loaded: false },
       razorpayBusy: false,
       isOffline: false,
@@ -532,6 +537,9 @@
         if (source && Array.isArray(source.products)) {
           state.logoDataUrl = source.logoDataUrl || null;
           state.reelsSoundEnabled = source.reelsSoundEnabled !== false;
+          state.upiId = source.upiId || '';
+          state.upiName = source.upiName || 'Chocoletty Treat';
+          state.upiQrUrl = source.upiQrUrl || null;
           state.reels = source.reels || state.reels;
           state.products = source.products;
           state.orders = source.orders || [];
@@ -636,6 +644,9 @@
       return {
         logoDataUrl: state.logoDataUrl,
         reelsSoundEnabled: state.reelsSoundEnabled,
+        upiId: state.upiId || '',
+        upiName: state.upiName || 'Chocoletty Treat',
+        upiQrUrl: state.upiQrUrl || null,
         reels: state.reels,
         products: state.products,
         orders: state.orders,
@@ -1213,6 +1224,9 @@
         const stateChanged =
           data.logoDataUrl !== state.logoDataUrl ||
           data.reelsSoundEnabled !== state.reelsSoundEnabled ||
+          (data.upiId || '') !== (state.upiId || '') ||
+          (data.upiName || 'Chocoletty Treat') !== (state.upiName || 'Chocoletty Treat') ||
+          (data.upiQrUrl || null) !== (state.upiQrUrl || null) ||
           reelsChanged ||
           JSON.stringify(data.products) !== JSON.stringify(state.products) ||
           JSON.stringify(data.orders) !== JSON.stringify(state.orders) ||
@@ -1222,6 +1236,9 @@
           const prevOrderIds = new Set(state.orders.map(o => o.id));
           state.logoDataUrl = data.logoDataUrl || null;
           state.reelsSoundEnabled = data.reelsSoundEnabled !== false;
+          state.upiId = data.upiId || '';
+          state.upiName = data.upiName || 'Chocoletty Treat';
+          state.upiQrUrl = data.upiQrUrl || null;
           state.reels = data.reels;
           state.products = data.products;
           state.orders = data.orders || [];
@@ -1687,45 +1704,165 @@
       return keyId.slice(0, 9) + '••••' + keyId.slice(-4);
     }
 
+    function isUpiConfigured() {
+      return !!((state.upiId && state.upiId.trim()) || state.upiQrUrl);
+    }
+
+    function buildUpiDeepLink(amount, note = 'Chocoletty Treat Order') {
+      const pa = (state.upiId || '').trim();
+      const pn = (state.upiName || 'Chocoletty Treat').trim();
+      if (!pa) return '';
+      return `upi://pay?pa=${encodeURIComponent(pa)}&pn=${encodeURIComponent(pn)}&am=${encodeURIComponent(String(amount))}&cu=INR&tn=${encodeURIComponent(note)}`;
+    }
+
+    function buildUpiQrImageUrl(amount, note = 'Chocoletty Treat Order') {
+      const link = buildUpiDeepLink(amount, note);
+      if (!link) return '';
+      return `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=10&data=${encodeURIComponent(link)}`;
+    }
+
+    function copyUpiId(upiId) {
+      if (!upiId) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(upiId).then(() => showToast('UPI ID copied: ' + upiId)).catch(() => showToast('UPI ID: ' + upiId));
+      } else {
+        showToast('UPI ID: ' + upiId);
+      }
+    }
+
+    async function saveAdminUpiSettings(e) {
+      e.preventDefault();
+      const upiId = (document.getElementById('adminUpiIdInput')?.value || '').trim();
+      const upiName = (document.getElementById('adminUpiNameInput')?.value || 'Chocoletty Treat').trim() || 'Chocoletty Treat';
+      if (upiId && !upiId.includes('@')) {
+        showToast('Enter a valid UPI ID (example: yourname@ybl or 9876543210@paytm)');
+        return;
+      }
+      state.upiId = upiId;
+      state.upiName = upiName;
+      await adminSyncSave();
+      showToast(upiId ? `UPI QR active for ${upiId}!` : 'UPI settings saved!');
+      render();
+    }
+
+    async function uploadAdminUpiQrImage(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      state.upiQrUploading = true;
+      render();
+      try {
+        const up = await uploadFileToServer(file);
+        state.upiQrUrl = up.url;
+        await adminSyncSave();
+        showToast('Your QR code image is uploaded and LIVE!');
+      } catch (_) {
+        showToast('Could not upload QR image. Try again.');
+      } finally {
+        state.upiQrUploading = false;
+        render();
+      }
+    }
+
+    async function clearAdminUpiQrImage() {
+      state.upiQrUrl = null;
+      await adminSyncSave();
+      showToast('Uploaded QR image removed.');
+      render();
+    }
+
+    async function toggleOrderPaymentVerified(orderId, verified) {
+      const ord = byId(state.orders, orderId);
+      if (!ord) return;
+      ord.paymentVerified = !!verified;
+      ord.paymentStatus = verified ? 'verified' : 'pending_verification';
+      await adminSyncSave();
+      showToast(verified ? `${ord.code} marked PAID & VERIFIED!` : `${ord.code} set to Pending Verification.`);
+      render();
+    }
+
     function renderRazorpayModalContent(subtotal, fee, total) {
       const cfg = state.razorpayConfig || {};
       const rzpReady = !!cfg.configured;
+      const upiReady = isUpiConfigured();
+      const hasUpiId = !!(state.upiId && state.upiId.trim());
+      const upiDeepLink = buildUpiDeepLink(total, 'Chocoletty Order');
+      const qrImgSrc = hasUpiId
+        ? buildUpiQrImageUrl(total, 'Chocoletty Order')
+        : (state.upiQrUrl ? resolveMediaUrl(state.upiQrUrl) : '');
+      const fallbackQrAttr = state.upiQrUrl ? escapeHtmlAttr(resolveMediaUrl(state.upiQrUrl)) : '';
       const isOnline = !window.CHOCOLETTY_OFFLINE_BUNDLE && location.protocol !== 'file:' && navigator.onLine;
       const modeBadge = rzpReady
         ? (cfg.mode === 'live'
             ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#2A7B5B] text-white">LIVE SECURED</span>`
             : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#C97822] text-white">TEST MODE</span>`)
-        : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#B3261E] text-white">KEYS PENDING</span>`;
+        : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#B3261E] text-white">OPTIONAL</span>`;
 
       document.getElementById('razorpayModalBody').innerHTML = `
-        <div class="flex items-center justify-between p-3.5 rounded-xl text-white" style="background:linear-gradient(135deg,#072654 0%,#133d7a 100%);">
+        <div class="flex items-center justify-between p-3.5 rounded-xl text-white" style="background:linear-gradient(135deg,#2B1710 0%,#5B3120 100%);">
           <div>
-            <div class="text-[11px] opacity-85 font-semibold flex items-center gap-1.5">
-              <span>Razorpay Trusted Checkout</span>
-            </div>
+            <div class="text-[11px] opacity-85 font-semibold">Secure Payment Checkout</div>
             <div class="text-sm font-extrabold">Chocoletty Treat</div>
           </div>
           <div class="flex items-center gap-2.5">
-            <span class="text-lg font-black">${inr(total)}</span>
+            <span class="text-lg font-black text-[#F3D49C]">${inr(total)}</span>
             <button onclick="document.getElementById('razorpayModal').classList.add('hidden')" aria-label="Close" class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold">✕</button>
           </div>
         </div>
 
-        <div class="space-y-2.5">
-          <div class="text-xs font-bold text-[var(--muted-foreground)]">Select Payment Option</div>
+        <div class="space-y-2 max-h-[58vh] overflow-y-auto pr-0.5">
+          <div class="text-xs font-bold text-[var(--muted-foreground)]">Select Payment Method</div>
 
-          <label class="flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer transition ${state.paymentOption === 'razorpay' ? 'border-[#2B83EA] bg-[#EEF5FF]' : 'border-[var(--border)] bg-[var(--content)]'}">
-            <input type="radio" name="payOpt" value="razorpay" class="mt-0.5" ${state.paymentOption === 'razorpay' ? 'checked' : ''} onchange="state.paymentOption='razorpay'; renderRazorpayModalContent(${subtotal}, ${fee}, ${total});" />
+          <!-- 1. Direct UPI QR Code -->
+          <label class="flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer transition ${state.paymentOption === 'upi' ? 'border-[#6739B7] bg-[#F5F0FF]' : 'border-[var(--border)] bg-[var(--content)]'}">
+            <input type="radio" name="payOpt" value="upi" class="mt-0.5" ${state.paymentOption === 'upi' ? 'checked' : ''} onchange="state.paymentOption='upi'; renderRazorpayModalContent(${subtotal}, ${fee}, ${total});" />
             <div class="flex-1 space-y-1">
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <span class="text-xs font-extrabold text-[#072654]">Pay Online with Razorpay</span>
-                ${modeBadge}
+                <span class="text-xs font-extrabold text-[#3E1F7A]">Scan UPI QR (PhonePe / GPay / Paytm)</span>
+                <span class="text-[10px] font-black px-2 py-0.5 rounded-full text-white ${upiReady ? 'bg-[#6739B7]' : 'bg-[#B3261E]'}">${upiReady ? '0% FEE • INSTANT' : 'SETUP IN ADMIN'}</span>
               </div>
-              <div class="text-[11px] text-[var(--muted-foreground)]">UPI (GPay, PhonePe, Paytm), Credit / Debit Card, NetBanking &amp; Wallets</div>
-              ${!rzpReady ? `<div class="text-[11px] font-semibold text-[#B3261E] bg-white/80 border border-[#F2C6C4] rounded-lg px-2 py-1 mt-1">Online gateway awaits Razorpay keys on Render (<code>RAZORPAY_KEY_ID</code> &amp; <code>RAZORPAY_KEY_SECRET</code>). Use Cash on Delivery for now.</div>` : ''}
+              <div class="text-[11px] text-[var(--muted-foreground)]">Pay directly to Chocoletty Treat bank account</div>
             </div>
           </label>
 
+          ${state.paymentOption === 'upi' ? (upiReady ? `
+            <div class="p-3.5 rounded-2xl border-2 border-[#6739B7]/40 bg-white text-center space-y-2.5">
+              <div class="text-xs font-extrabold text-[#2B1710]">Scan &amp; Pay <span class="text-[#6739B7] text-sm">${inr(total)}</span> to ${escapeHtmlAttr(state.upiName || 'Chocoletty Treat')}</div>
+              <div class="inline-block p-2 rounded-2xl border-2 border-[#EFE2D3] bg-white shadow-sm">
+                <img src="${qrImgSrc}" alt="UPI Payment QR Code" class="w-48 h-48 mx-auto object-contain rounded-lg" ${fallbackQrAttr ? `onerror="this.onerror=null;this.src='${fallbackQrAttr}';"` : ''} />
+              </div>
+              ${hasUpiId ? `
+                <div class="flex items-center justify-center gap-2 flex-wrap text-xs">
+                  <span class="px-2.5 py-1 rounded-lg bg-[#F5F0FF] border border-[#6739B7]/30 font-bold text-[#3E1F7A]">${escapeHtmlAttr(state.upiId)}</span>
+                  <button type="button" onclick="copyUpiId(state.upiId)" class="px-2.5 py-1 rounded-lg bg-[#2B1710] text-white text-[11px] font-bold">Copy UPI ID</button>
+                </div>
+                <a href="${upiDeepLink}" class="inline-flex items-center justify-center gap-1.5 w-full text-xs font-extrabold px-4 py-2.5 rounded-xl text-white" style="background:#6739B7;">📱 Open GPay / PhonePe / Paytm (${inr(total)})</a>
+              ` : `<div class="text-[11px] text-[var(--muted-foreground)] font-semibold">Scan this QR in GPay / PhonePe / Paytm and enter <strong>${inr(total)}</strong></div>`}
+              <div class="text-left space-y-1 pt-1 border-t border-[#EFE2D3]">
+                <label class="block text-[11px] font-bold text-[#2B1710]">After paying, enter your 12-digit UTR / Ref ID:</label>
+                <input id="upiUtrInput" type="text" value="${escapeHtmlAttr(state.upiUtrInput || '')}" oninput="state.upiUtrInput=this.value" placeholder="Example: 436123456789" class="w-full text-xs px-3 py-2 rounded-xl bg-[#FBF6F0] border border-[#E5D6C5] font-semibold tracking-wide" />
+                <div class="text-[10px] text-[var(--muted-foreground)]">Find UTR / Ref No in your PhonePe / GPay / Paytm receipt.</div>
+              </div>
+            </div>
+          ` : `
+            <div class="p-3 rounded-xl border border-[#D2964B] bg-[#FFF4E0] text-xs text-[#5B3120] font-semibold">
+              UPI QR is not configured yet. Admin: open <strong>/admin → Billing &amp; Invoices</strong> and enter your UPI ID (or upload your PhonePe/GPay QR photo). Use Cash on Delivery for now.
+            </div>
+          `) : ''}
+
+          <!-- 2. Razorpay Automated Gateway -->
+          <label class="flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer transition ${state.paymentOption === 'razorpay' ? 'border-[#2B83EA] bg-[#EEF5FF]' : 'border-[var(--border)] bg-[var(--content)]'}">
+            <input type="radio" name="payOpt" value="razorpay" class="mt-0.5" ${state.paymentOption === 'razorpay' ? 'checked' : ''} onchange="state.paymentOption='razorpay'; renderRazorpayModalContent(${subtotal}, ${fee}, ${total});" />
+            <div class="flex-1 space-y-0.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-extrabold text-[#072654]">Razorpay (Auto-Verified Cards / UPI)</span>
+                ${modeBadge}
+              </div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">Cards, NetBanking, Wallets &amp; Dynamic QR</div>
+              ${!rzpReady && state.paymentOption === 'razorpay' ? `<div class="text-[11px] font-semibold text-[#B3261E] bg-white/80 border border-[#F2C6C4] rounded-lg px-2 py-1 mt-1">Needs <code>RAZORPAY_KEY_ID</code> &amp; <code>RAZORPAY_KEY_SECRET</code> on Render. Use <strong>Scan UPI QR</strong> above for instant zero-fee payments!</div>` : ''}
+            </div>
+          </label>
+
+          <!-- 3. Cash on Delivery -->
           <label class="flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer transition ${state.paymentOption === 'cod' ? 'border-[var(--success)] bg-[#EFFAF4]' : 'border-[var(--border)] bg-[var(--content)]'}">
             <input type="radio" name="payOpt" value="cod" class="mt-0.5" ${state.paymentOption === 'cod' ? 'checked' : ''} onchange="state.paymentOption='cod'; renderRazorpayModalContent(${subtotal}, ${fee}, ${total});" />
             <div class="flex-1 space-y-0.5">
@@ -1733,7 +1870,7 @@
                 <span class="text-xs font-extrabold text-[var(--foreground)]">Cash on Delivery (COD)</span>
                 <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--foreground)]">AVAILABLE</span>
               </div>
-              <div class="text-[11px] text-[var(--muted-foreground)]">Pay cash or UPI when your chilled chocolate box arrives</div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">Pay cash or UPI when your chocolate box arrives</div>
             </div>
           </label>
         </div>
@@ -1744,13 +1881,79 @@
         </div>
 
         <div class="flex gap-2">
-          <button onclick="document.getElementById('razorpayModal').classList.add('hidden')" class="w-24 text-xs font-bold px-3 py-2.5 rounded-xl border border-[var(--border)]">Close</button>
-          ${state.paymentOption === 'razorpay'
-            ? `<button onclick="startRazorpayOnlinePayment(${subtotal}, ${fee}, ${total})" ${(!rzpReady || !isOnline || state.razorpayBusy) ? 'disabled' : ''} class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white disabled:opacity-50" style="background:#2B83EA;">${state.razorpayBusy ? 'Opening Razorpay...' : (!isOnline ? 'Internet Required for Online Pay' : (!rzpReady ? 'Razorpay Keys Not Configured' : `Pay ${inr(total)} via Razorpay`))}</button>`
-            : `<button onclick="completeCodOrder(${subtotal}, ${fee}, ${total})" ${state.razorpayBusy ? 'disabled' : ''} class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white disabled:opacity-50" style="background:#2A7B5B;">${state.razorpayBusy ? 'Placing Order...' : `Place COD Order • ${inr(total)}`}</button>`
+          <button onclick="document.getElementById('razorpayModal').classList.add('hidden')" class="w-20 text-xs font-bold px-3 py-2.5 rounded-xl border border-[var(--border)]">Close</button>
+          ${state.paymentOption === 'upi'
+            ? `<button onclick="completeUpiQrOrder(${subtotal}, ${fee}, ${total})" ${(!upiReady || state.razorpayBusy) ? 'disabled' : ''} class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white disabled:opacity-50" style="background:#6739B7;">${state.razorpayBusy ? 'Confirming...' : (upiReady ? `I Have Paid ${inr(total)} • Confirm Order` : 'UPI Not Configured Yet')}</button>`
+            : state.paymentOption === 'razorpay'
+              ? `<button onclick="startRazorpayOnlinePayment(${subtotal}, ${fee}, ${total})" ${(!rzpReady || !isOnline || state.razorpayBusy) ? 'disabled' : ''} class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white disabled:opacity-50" style="background:#2B83EA;">${state.razorpayBusy ? 'Opening Razorpay...' : (!isOnline ? 'Internet Required' : (!rzpReady ? 'Razorpay Keys Pending' : `Pay ${inr(total)} via Razorpay`))}</button>`
+              : `<button onclick="completeCodOrder(${subtotal}, ${fee}, ${total})" ${state.razorpayBusy ? 'disabled' : ''} class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white disabled:opacity-50" style="background:#2A7B5B;">${state.razorpayBusy ? 'Placing Order...' : `Place COD Order • ${inr(total)}`}</button>`
           }
         </div>
       `;
+    }
+
+    function completeUpiQrOrder(subtotal, fee, total) {
+      const utrRaw = (document.getElementById('upiUtrInput')?.value || state.upiUtrInput || '').trim();
+      const utrClean = utrRaw.replace(/[^a-zA-Z0-9]/g, '');
+      if (utrClean.length < 6) {
+        showToast('Please enter the 12-digit UTR / Ref ID from your payment app first.');
+        const el = document.getElementById('upiUtrInput');
+        if (el) el.focus();
+        return;
+      }
+      document.getElementById('razorpayModal').classList.add('hidden');
+      state.razorpayBusy = false;
+      quickTransition(async () => {
+        const c = window._pendingCustomer;
+        const seq = state.orderSeq++;
+        const newOrder = {
+          id: 'ord-' + seq,
+          code: 'ORD-' + seq,
+          customer: c.name,
+          phone: c.phone,
+          address: c.addr,
+          destLat: c.destLat,
+          destLng: c.destLng,
+          destAccuracy: c.destAccuracy || null,
+          items: state.cart.map(i => ({ productId: i.productId, title: i.title, qty: i.qty, unitPrice: i.unitPrice, imageSrc: i.imageSrc })),
+          subtotal,
+          deliveryFee: fee,
+          total,
+          stageIdx: 0,
+          courierNote: 'UPI QR paid • Awaiting owner verification (UTR: ' + utrClean + ')',
+          sealCode: 'SEAL-GLD-' + seq,
+          payMethod: 'UPI QR (Direct)',
+          payId: 'UTR-' + utrClean,
+          upiId: (state.upiId || '').trim(),
+          utr: utrClean,
+          paymentVerified: false,
+          paymentStatus: 'pending_verification',
+          createdAt: new Date().toISOString(),
+        };
+        let savedOnline = false;
+        if (!window.CHOCOLETTY_OFFLINE_BUNDLE && location.protocol !== 'file:') {
+          try {
+            const res = await fetch('/api/orders', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(newOrder),
+            });
+            savedOnline = res.ok;
+          } catch (_) {}
+        }
+        if (!savedOnline) {
+          newOrder.offlinePending = true;
+          const queued = getQueuedOfflineOrders();
+          queued.unshift(newOrder);
+          saveQueuedOfflineOrders(queued);
+        }
+        state.orders.unshift(newOrder);
+        state.cart = [];
+        state.upiUtrInput = '';
+        saveCachedOfflineState();
+        render();
+        showCinematicOrderConfirmed(newOrder);
+      });
     }
 
     async function openRazorpayCheckout(e) {
@@ -1791,7 +1994,7 @@
       const total = subtotal + fee;
 
       await loadRazorpayConfig(true);
-      state.paymentOption = state.razorpayConfig.configured ? 'razorpay' : 'cod';
+      state.paymentOption = isUpiConfigured() ? 'upi' : (state.razorpayConfig.configured ? 'razorpay' : 'upi');
       state.razorpayBusy = false;
       renderRazorpayModalContent(subtotal, fee, total);
       document.getElementById('razorpayModal').classList.remove('hidden');
@@ -1966,15 +2169,24 @@
 
     function showCinematicOrderConfirmed(order) {
       const isCod = (order.payMethod || '').toLowerCase().includes('cash on delivery');
+      const isUpiDirect = (order.payMethod || '').toLowerCase().includes('upi qr');
       const badgeText = isCod
         ? 'Order Confirmed • Cash on Delivery'
-        : (order.paymentVerified ? 'Payment Verified • Razorpay Secured' : 'Payment Successful • Order Sealed');
+        : isUpiDirect
+          ? (order.paymentVerified ? 'Payment Verified • Order Sealed' : 'Order Received • Verifying UPI Payment')
+          : (order.paymentVerified ? 'Payment Verified • Razorpay Secured' : 'Payment Successful • Order Sealed');
       const subText = order.offlinePending
         ? 'Saved locally in Offline Mode! It will automatically sync to Chocoletty Treat when back online.'
-        : (isCod ? 'Pay cash or UPI on delivery. Your handcrafted chocolate batch is now queued.' : 'Your Razorpay payment is cryptographically verified and your handcrafted chocolate batch is now queued.');
+        : isCod
+          ? 'Pay cash or UPI on delivery. Your handcrafted chocolate batch is now queued.'
+          : isUpiDirect
+            ? 'Thank you! We received your UTR number and will confirm your payment in minutes.'
+            : 'Your Razorpay payment is cryptographically verified and your handcrafted chocolate batch is now queued.';
       const payLine = isCod
         ? `Payment: Cash on Delivery (${order.payId})`
-        : `Razorpay Verified: ${order.payId} (${order.payMethod})${order.razorpayOrderId ? ` • ${order.razorpayOrderId}` : ''}`;
+        : isUpiDirect
+          ? `UPI QR Payment • UTR: ${order.utr || order.payId}`
+          : `Razorpay Verified: ${order.payId} (${order.payMethod})${order.razorpayOrderId ? ` • ${order.razorpayOrderId}` : ''}`;
 
       const logoMarkup = state.logoDataUrl
         ? `<img src="${resolveMediaUrl(state.logoDataUrl)}" alt="Brand Logo" class="w-full h-full object-contain p-2" />`
@@ -2489,7 +2701,7 @@
               <h2 class="text-lg font-black">CHOCOLETTY TREAT • TAX INVOICE</h2>
               <div class="text-xs text-[var(--muted-foreground)]">Invoice: INV-${o.code} • Date: ${new Date(o.createdAt || Date.now()).toLocaleDateString()}</div>
             </div>
-            <span class="text-xs font-bold px-2.5 py-1 rounded-full ${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'bg-[#C97822]' : 'bg-[var(--success)]'} text-white">${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'COD • PAY ON DELIVERY' : (o.paymentVerified ? 'PAID • VERIFIED' : 'PAID')}</span>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full ${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'bg-[#C97822]' : ((o.payMethod || '').toLowerCase().includes('upi qr') && !o.paymentVerified ? 'bg-[#6739B7]' : 'bg-[var(--success)]')} text-white">${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'COD • PAY ON DELIVERY' : ((o.payMethod || '').toLowerCase().includes('upi qr') && !o.paymentVerified ? 'UPI • VERIFYING UTR' : (o.paymentVerified ? 'PAID • VERIFIED' : 'PAID'))}</span>
           </div>
           <div class="text-xs space-y-1">
             <div><strong>Billed To:</strong> ${o.customer} (${o.phone})</div>
@@ -2843,8 +3055,8 @@
               ${state.checkoutGeoStatus ? `<div id="checkoutGeoStatusText" class="text-[11px] font-semibold text-[var(--success)]">${state.checkoutGeoStatus}</div>` : ''}
               ${(state.checkoutLat != null && state.checkoutLng != null) ? `<div id="checkoutPreviewMap" class="w-full h-36 rounded-xl border border-[var(--border)] overflow-hidden z-0"></div>` : ''}
             </div>
-            <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl text-white" style="background:#072654;">${state.razorpayConfig && state.razorpayConfig.configured ? `Pay with Razorpay / COD • ${inr(subtotal + fee)}` : `Checkout (Razorpay / COD) • ${inr(subtotal + fee)}`}</button>
-            <div class="text-[11px] text-center text-[var(--muted-foreground)] font-semibold">UPI (GPay • PhonePe • Paytm) • Cards • NetBanking • COD</div>
+            <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl text-white" style="background:#6739B7;">${isUpiConfigured() ? `Scan QR &amp; Pay • ${inr(subtotal + fee)}` : `Checkout (UPI QR / COD) • ${inr(subtotal + fee)}`}</button>
+            <div class="text-[11px] text-center text-[var(--muted-foreground)] font-semibold">UPI QR (PhonePe • GPay • Paytm) • Razorpay • COD</div>
           </form>
         </div>
       `;
@@ -3200,10 +3412,14 @@
                     <div class="flex items-center gap-2 flex-wrap">
                       <span class="text-sm font-extrabold">${o.code} • ${o.customer} (${o.payMethod})</span>
                       <span class="text-xs font-bold px-2 py-0.5 rounded-full ${isCompleted ? 'bg-[var(--success)] text-white' : 'bg-[var(--secondary)] text-[#2B1710]'}">${isCompleted ? 'DELIVERED' : 'LIVE • IN PROGRESS'}</span>
+                      ${(o.payMethod || '').toLowerCase().includes('upi qr') ? (o.paymentVerified
+                        ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--success)] text-white">UPI PAID ✓</span>`
+                        : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#6739B7] text-white">CHECK UTR: ${escapeHtmlAttr(o.utr || o.payId)}</span>`) : ''}
                     </div>
                     <div class="text-xs text-[var(--muted-foreground)]">${o.address} • Current: <strong>${st.label} (${pct}%)</strong></div>
                   </div>
                   <div class="flex items-center gap-2 flex-wrap">
+                    ${(o.payMethod || '').toLowerCase().includes('upi qr') ? `<button onclick="toggleOrderPaymentVerified('${o.id}', ${!o.paymentVerified})" class="text-xs font-extrabold px-3 py-1.5 rounded-lg text-white" style="background:${o.paymentVerified ? '#6E574D' : '#2A7B5B'};">${o.paymentVerified ? 'Undo Paid' : '✓ Mark UPI Paid'}</button>` : ''}
                     ${(typeof o.destLat === 'number' && typeof o.destLng === 'number') ? `<a href="https://www.google.com/maps?q=${o.destLat},${o.destLng}" target="_blank" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)]">Open GPS Pin ↗</a>` : ''}
                     <button onclick="openInvoiceModal('${o.id}')" class="text-xs font-bold px-3 py-1.5 rounded-lg border border-[var(--border)]">Invoice</button>
                     <button ${!next ? 'disabled' : ''} onclick="updateAdminOrderStage('${o.id}', true)" class="text-xs font-bold px-3.5 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] disabled:opacity-40">${next ? `Advance → ${next.label}` : 'Delivered ✓'}</button>
@@ -3243,18 +3459,63 @@
       }));
       const topProducts = Object.entries(productTotals).sort((a, b) => b[1] - a[1]);
 
+      const previewQrSrc = (state.upiId && state.upiId.trim())
+        ? buildUpiQrImageUrl(1, 'Chocoletty Treat Test')
+        : (state.upiQrUrl ? resolveMediaUrl(state.upiQrUrl) : '');
+
       return `
         <div class="space-y-4">
-          <div class="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${state.razorpayConfig && state.razorpayConfig.configured ? 'bg-[#EFFAF4] border-[#2A7B5B]' : 'bg-[#FFF4E0] border-[#D2964B]'}">
+          <!-- DIRECT UPI QR SETUP (SIMPLEST - 0% FEE, INSTANT TO BANK) -->
+          <div class="rounded-2xl border-2 p-4 sm:p-5 ${isUpiConfigured() ? 'bg-[#F5F0FF] border-[#6739B7]' : 'bg-[#FFF4E0] border-[#D2964B]'}">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+              <div class="lg:col-span-8 space-y-3">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-base font-black text-[#2B1710]">💸 Receive Money — My UPI ID &amp; QR Setup</span>
+                  <span class="text-[10px] font-black px-2 py-0.5 rounded-full text-white ${isUpiConfigured() ? 'bg-[#2A7B5B]' : 'bg-[#B3261E]'}">${isUpiConfigured() ? 'LIVE FOR CUSTOMERS' : 'ENTER YOUR UPI ID'}</span>
+                </div>
+                <p class="text-xs text-[var(--muted-foreground)]">Mee PhonePe / GPay / Paytm <strong>UPI ID</strong> ikkada enter chesi <strong>Save</strong> click cheyyandi (lekapothe mee QR screenshot upload cheyyandi). Customer checkout lo <strong>exact order amount tho QR code</strong> automatic ga display avutundi — money <strong>0% fee tho instant ga mee bank account ki</strong> vastundi!</p>
+
+                <form onsubmit="saveAdminUpiSettings(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                  <input id="adminUpiIdInput" type="text" value="${escapeHtmlAttr(state.upiId || '')}" placeholder="Your UPI ID (e.g. yourname@ybl or 9876543210@paytm)" class="sm:col-span-6 text-xs px-3 py-2.5 rounded-xl bg-white border border-[var(--border)] font-semibold" />
+                  <input id="adminUpiNameInput" type="text" value="${escapeHtmlAttr(state.upiName || 'Chocoletty Treat')}" placeholder="Shop / Account Name" class="sm:col-span-3 text-xs px-3 py-2.5 rounded-xl bg-white border border-[var(--border)] font-semibold" />
+                  <button type="submit" class="sm:col-span-3 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white" style="background:#6739B7;">Save UPI ID</button>
+                </form>
+
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <label class="cursor-pointer inline-flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-white border border-[var(--border)] hover:bg-[var(--content)]">
+                    <span>${state.upiQrUploading ? 'Uploading QR...' : '📷 Upload PhonePe / GPay QR Photo (Optional)'}</span>
+                    <input type="file" accept="image/*" class="hidden" onchange="uploadAdminUpiQrImage(this)" ${state.upiQrUploading ? 'disabled' : ''} />
+                  </label>
+                  ${state.upiQrUrl ? `<button type="button" onclick="clearAdminUpiQrImage()" class="text-xs font-bold px-3 py-2 rounded-xl border border-[var(--error)] text-[var(--error)] bg-white">Remove QR Photo</button>` : ''}
+                </div>
+              </div>
+
+              <div class="lg:col-span-4 flex flex-col items-center justify-center">
+                ${previewQrSrc ? `
+                  <div class="bg-white p-2.5 rounded-2xl border-2 border-[#6739B7]/40 shadow-sm text-center space-y-1">
+                    <img src="${previewQrSrc}" alt="Preview UPI QR" class="w-32 h-32 mx-auto object-contain rounded-lg" />
+                    <div class="text-[10px] font-extrabold text-[#3E1F7A]">Customer QR Preview</div>
+                    <div class="text-[10px] text-[var(--muted-foreground)]">${escapeHtmlAttr(state.upiId || 'Uploaded QR Photo')}</div>
+                  </div>
+                ` : `
+                  <div class="w-36 h-36 rounded-2xl border-2 border-dashed border-[#D2964B] bg-white/70 flex items-center justify-center p-3 text-center text-[11px] font-bold text-[#5B3120]">
+                    QR preview will appear here after you enter UPI ID or upload QR photo
+                  </div>
+                `}
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${state.razorpayConfig && state.razorpayConfig.configured ? 'bg-[#EFFAF4] border-[#2A7B5B]' : 'bg-[var(--card)] border-[var(--border)]'}">
             <div class="space-y-1">
               <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-sm font-extrabold">Razorpay Payment Gateway</span>
-                <span class="text-[10px] font-black px-2 py-0.5 rounded-full text-white ${state.razorpayConfig && state.razorpayConfig.configured ? (state.razorpayConfig.mode === 'live' ? 'bg-[#2A7B5B]' : 'bg-[#C97822]') : 'bg-[#B3261E]'}">${state.razorpayConfig && state.razorpayConfig.configured ? (state.razorpayConfig.mode === 'live' ? 'LIVE MODE ACTIVE' : 'TEST MODE ACTIVE') : 'KEYS NOT CONFIGURED'}</span>
+                <span class="text-sm font-extrabold">Razorpay Automated Gateway (Optional)</span>
+                <span class="text-[10px] font-black px-2 py-0.5 rounded-full text-white ${state.razorpayConfig && state.razorpayConfig.configured ? (state.razorpayConfig.mode === 'live' ? 'bg-[#2A7B5B]' : 'bg-[#C97822]') : 'bg-[#6E574D]'}">${state.razorpayConfig && state.razorpayConfig.configured ? (state.razorpayConfig.mode === 'live' ? 'LIVE MODE ACTIVE' : 'TEST MODE ACTIVE') : 'NOT CONFIGURED'}</span>
               </div>
               <div class="text-xs text-[var(--muted-foreground)]">
                 Key ID: <strong>${maskKeyId(state.razorpayConfig && state.razorpayConfig.keyId)}</strong> • Webhook: <strong>${state.razorpayConfig && state.razorpayConfig.webhookConfigured ? 'Configured' : 'Optional'}</strong>
               </div>
-              ${!(state.razorpayConfig && state.razorpayConfig.configured) ? `<div class="text-[11px] font-semibold text-[#5B3120]">Add <code>RAZORPAY_KEY_ID</code> &amp; <code>RAZORPAY_KEY_SECRET</code> (plus optional <code>RAZORPAY_WEBHOOK_SECRET</code>) in Render → Environment to enable live UPI / Card / NetBanking payments.</div>` : ''}
+              ${!(state.razorpayConfig && state.razorpayConfig.configured) ? `<div class="text-[11px] text-[var(--muted-foreground)]">For automatic card/UPI verification, add <code>RAZORPAY_KEY_ID</code> &amp; <code>RAZORPAY_KEY_SECRET</code> in Render → Environment.</div>` : ''}
             </div>
             <button onclick="loadRazorpayConfig(false)" class="text-xs font-extrabold px-3 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">↻ Check Status</button>
           </div>
@@ -3298,11 +3559,17 @@
               ${state.orders.map(o => `
                 <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs">
                   <div>
-                    <div class="font-extrabold">INV-${o.code} • ${o.customer}</div>
+                    <div class="font-extrabold flex items-center gap-1.5 flex-wrap">
+                      <span>INV-${o.code} • ${o.customer}</span>
+                      ${(o.payMethod || '').toLowerCase().includes('upi qr') ? (o.paymentVerified
+                        ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--success)] text-white">PAID ✓</span>`
+                        : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#6739B7] text-white">VERIFY UTR</span>`) : ''}
+                    </div>
                     <div class="text-[var(--muted-foreground)]">${o.payMethod} (${o.payId}) • ${new Date(o.createdAt || Date.now()).toLocaleDateString()}</div>
                   </div>
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 flex-wrap">
                     <span class="text-sm font-black">${inr(o.total)}</span>
+                    ${(o.payMethod || '').toLowerCase().includes('upi qr') ? `<button onclick="toggleOrderPaymentVerified('${o.id}', ${!o.paymentVerified})" class="font-bold px-2.5 py-1.5 rounded-lg text-white" style="background:${o.paymentVerified ? '#6E574D' : '#2A7B5B'};">${o.paymentVerified ? 'Undo' : '✓ Paid'}</button>` : ''}
                     <button onclick="openInvoiceModal('${o.id}')" class="font-bold px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)]">View / Print Bill</button>
                   </div>
                 </div>
