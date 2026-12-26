@@ -290,7 +290,6 @@
       view3d: { yaw: 0.48, pitch: 0.38, zoom: 1.0, peel: 0.85, autoSpin: true },
       razorpayMethod: 'UPI (GPay / PhonePe / Paytm)',
       paymentOption: 'upi',
-      upiUtrInput: '',
       upiQrUploading: false,
       razorpayConfig: { configured: false, keyId: null, mode: null, webhookConfigured: false, loaded: false },
       razorpayBusy: false,
@@ -1837,10 +1836,8 @@
                 </div>
                 <a href="${upiDeepLink}" class="inline-flex items-center justify-center gap-1.5 w-full text-xs font-extrabold px-4 py-2.5 rounded-xl text-white" style="background:#6739B7;">📱 Open GPay / PhonePe / Paytm (${inr(total)})</a>
               ` : `<div class="text-[11px] text-[var(--muted-foreground)] font-semibold">Scan this QR in GPay / PhonePe / Paytm and enter <strong>${inr(total)}</strong></div>`}
-              <div class="text-left space-y-1 pt-1 border-t border-[#EFE2D3]">
-                <label class="block text-[11px] font-bold text-[#2B1710]">After paying, enter your 12-digit UTR / Ref ID:</label>
-                <input id="upiUtrInput" type="text" value="${escapeHtmlAttr(state.upiUtrInput || '')}" oninput="state.upiUtrInput=this.value" placeholder="Example: 436123456789" class="w-full text-xs px-3 py-2 rounded-xl bg-[#FBF6F0] border border-[#E5D6C5] font-semibold tracking-wide" />
-                <div class="text-[10px] text-[var(--muted-foreground)]">Find UTR / Ref No in your PhonePe / GPay / Paytm receipt.</div>
+              <div class="text-[11px] font-semibold text-[#2A7B5B] bg-[#EFFAF4] border border-[#2A7B5B]/30 rounded-xl px-3 py-2">
+                Payment ayyaka kindha <strong>"I Have Paid • Confirm Order"</strong> button click cheyyandi — ventane order confirm avutundi!
               </div>
             </div>
           ` : `
@@ -1893,14 +1890,6 @@
     }
 
     function completeUpiQrOrder(subtotal, fee, total) {
-      const utrRaw = (document.getElementById('upiUtrInput')?.value || state.upiUtrInput || '').trim();
-      const utrClean = utrRaw.replace(/[^a-zA-Z0-9]/g, '');
-      if (utrClean.length < 6) {
-        showToast('Please enter the 12-digit UTR / Ref ID from your payment app first.');
-        const el = document.getElementById('upiUtrInput');
-        if (el) el.focus();
-        return;
-      }
       document.getElementById('razorpayModal').classList.add('hidden');
       state.razorpayBusy = false;
       quickTransition(async () => {
@@ -1920,12 +1909,11 @@
           deliveryFee: fee,
           total,
           stageIdx: 0,
-          courierNote: 'UPI QR paid • Awaiting owner verification (UTR: ' + utrClean + ')',
+          courierNote: 'Order confirmed • Paid via UPI QR',
           sealCode: 'SEAL-GLD-' + seq,
           payMethod: 'UPI QR (Direct)',
-          payId: 'UTR-' + utrClean,
+          payId: 'UPI-' + seq,
           upiId: (state.upiId || '').trim(),
-          utr: utrClean,
           paymentVerified: false,
           paymentStatus: 'pending_verification',
           createdAt: new Date().toISOString(),
@@ -1949,7 +1937,6 @@
         }
         state.orders.unshift(newOrder);
         state.cart = [];
-        state.upiUtrInput = '';
         saveCachedOfflineState();
         render();
         showCinematicOrderConfirmed(newOrder);
@@ -2173,19 +2160,19 @@
       const badgeText = isCod
         ? 'Order Confirmed • Cash on Delivery'
         : isUpiDirect
-          ? (order.paymentVerified ? 'Payment Verified • Order Sealed' : 'Order Received • Verifying UPI Payment')
+          ? (order.paymentVerified ? 'Payment Verified • Order Confirmed' : 'Order Confirmed • UPI Payment')
           : (order.paymentVerified ? 'Payment Verified • Razorpay Secured' : 'Payment Successful • Order Sealed');
       const subText = order.offlinePending
         ? 'Saved locally in Offline Mode! It will automatically sync to Chocoletty Treat when back online.'
         : isCod
           ? 'Pay cash or UPI on delivery. Your handcrafted chocolate batch is now queued.'
           : isUpiDirect
-            ? 'Thank you! We received your UTR number and will confirm your payment in minutes.'
+            ? 'Thank you! Your order is confirmed and your handcrafted chocolate batch is now queued.'
             : 'Your Razorpay payment is cryptographically verified and your handcrafted chocolate batch is now queued.';
       const payLine = isCod
         ? `Payment: Cash on Delivery (${order.payId})`
         : isUpiDirect
-          ? `UPI QR Payment • UTR: ${order.utr || order.payId}`
+          ? `Payment: UPI QR (${order.payId})`
           : `Razorpay Verified: ${order.payId} (${order.payMethod})${order.razorpayOrderId ? ` • ${order.razorpayOrderId}` : ''}`;
 
       const logoMarkup = state.logoDataUrl
@@ -2701,7 +2688,7 @@
               <h2 class="text-lg font-black">CHOCOLETTY TREAT • TAX INVOICE</h2>
               <div class="text-xs text-[var(--muted-foreground)]">Invoice: INV-${o.code} • Date: ${new Date(o.createdAt || Date.now()).toLocaleDateString()}</div>
             </div>
-            <span class="text-xs font-bold px-2.5 py-1 rounded-full ${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'bg-[#C97822]' : ((o.payMethod || '').toLowerCase().includes('upi qr') && !o.paymentVerified ? 'bg-[#6739B7]' : 'bg-[var(--success)]')} text-white">${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'COD • PAY ON DELIVERY' : ((o.payMethod || '').toLowerCase().includes('upi qr') && !o.paymentVerified ? 'UPI • VERIFYING UTR' : (o.paymentVerified ? 'PAID • VERIFIED' : 'PAID'))}</span>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full ${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'bg-[#C97822]' : ((o.payMethod || '').toLowerCase().includes('upi qr') && !o.paymentVerified ? 'bg-[#6739B7]' : 'bg-[var(--success)]')} text-white">${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'COD • PAY ON DELIVERY' : ((o.payMethod || '').toLowerCase().includes('upi qr') && !o.paymentVerified ? 'UPI • CONFIRMED' : (o.paymentVerified ? 'PAID • VERIFIED' : 'PAID'))}</span>
           </div>
           <div class="text-xs space-y-1">
             <div><strong>Billed To:</strong> ${o.customer} (${o.phone})</div>
@@ -3414,7 +3401,7 @@
                       <span class="text-xs font-bold px-2 py-0.5 rounded-full ${isCompleted ? 'bg-[var(--success)] text-white' : 'bg-[var(--secondary)] text-[#2B1710]'}">${isCompleted ? 'DELIVERED' : 'LIVE • IN PROGRESS'}</span>
                       ${(o.payMethod || '').toLowerCase().includes('upi qr') ? (o.paymentVerified
                         ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--success)] text-white">UPI PAID ✓</span>`
-                        : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#6739B7] text-white">CHECK UTR: ${escapeHtmlAttr(o.utr || o.payId)}</span>`) : ''}
+                        : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#6739B7] text-white">CHECK BANK APP</span>`) : ''}
                     </div>
                     <div class="text-xs text-[var(--muted-foreground)]">${o.address} • Current: <strong>${st.label} (${pct}%)</strong></div>
                   </div>
@@ -3563,7 +3550,7 @@
                       <span>INV-${o.code} • ${o.customer}</span>
                       ${(o.payMethod || '').toLowerCase().includes('upi qr') ? (o.paymentVerified
                         ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--success)] text-white">PAID ✓</span>`
-                        : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#6739B7] text-white">VERIFY UTR</span>`) : ''}
+                        : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#6739B7] text-white">CHECK PAID</span>`) : ''}
                     </div>
                     <div class="text-[var(--muted-foreground)]">${o.payMethod} (${o.payId}) • ${new Date(o.createdAt || Date.now()).toLocaleDateString()}</div>
                   </div>

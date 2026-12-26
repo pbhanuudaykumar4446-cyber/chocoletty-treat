@@ -597,12 +597,7 @@ public class ChocolettyServer {
             return;
         }
         if (isUpiDirect) {
-            String utr = extractJsonString(orderJson, "utr");
-            if (utr == null || utr.trim().replaceAll("[^a-zA-Z0-9]", "").length() < 6) {
-                sendJson(exchange, 400, "{\"error\":\"Enter a valid UPI UTR / Transaction Reference number\"}");
-                return;
-            }
-            // Never allow client to spoof paymentVerified=true on direct UPI orders
+            // Do not force customers to type a UTR number; never allow client to spoof paymentVerified=true
             orderJson = orderJson.replaceAll("\"paymentVerified\"\\s*:\\s*true", "\"paymentVerified\":false");
         }
         synchronized (ChocolettyServer.class) {
