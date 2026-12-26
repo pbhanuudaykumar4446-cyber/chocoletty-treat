@@ -286,6 +286,9 @@
       modalImgIdx: 0,
       view3d: { yaw: 0.48, pitch: 0.38, zoom: 1.0, peel: 0.85, autoSpin: true },
       razorpayMethod: 'UPI (GPay / PhonePe / Paytm)',
+      paymentOption: 'razorpay',
+      razorpayConfig: { configured: false, keyId: null, mode: null, webhookConfigured: false, loaded: false },
+      razorpayBusy: false,
       isOffline: false,
       deferredInstallPrompt: null,
       videoCacheStatus: '',
@@ -1635,6 +1638,121 @@
       );
     }
 
+    async function loadRazorpayConfig(silent = true) {
+      if (window.CHOCOLETTY_OFFLINE_BUNDLE || location.protocol === 'file:') return state.razorpayConfig;
+      try {
+        const res = await fetch('/api/razorpay/config', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          state.razorpayConfig = {
+            configured: !!data.configured,
+            keyId: data.keyId || null,
+            mode: data.mode || null,
+            webhookConfigured: !!data.webhookConfigured,
+            loaded: true,
+          };
+          if (!state.razorpayConfig.configured && state.paymentOption === 'razorpay') {
+            state.paymentOption = 'razorpay';
+          }
+          if (!silent) render();
+          return state.razorpayConfig;
+        }
+      } catch (_) {}
+      state.razorpayConfig.loaded = true;
+      return state.razorpayConfig;
+    }
+
+    function ensureRazorpaySdkLoaded() {
+      if (window.Razorpay) return Promise.resolve(true);
+      return new Promise((resolve, reject) => {
+        const existing = document.getElementById('razorpayCheckoutSdk');
+        if (existing) {
+          existing.addEventListener('load', () => resolve(true));
+          existing.addEventListener('error', () => reject(new Error('Failed to load Razorpay Checkout SDK')));
+          return;
+        }
+        const s = document.createElement('script');
+        s.id = 'razorpayCheckoutSdk';
+        s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+        s.async = true;
+        s.onload = () => resolve(true);
+        s.onerror = () => reject(new Error('Could not load Razorpay Checkout. Check internet connection.'));
+        document.head.appendChild(s);
+      });
+    }
+
+    function maskKeyId(keyId) {
+      if (!keyId) return 'Not set';
+      if (keyId.length <= 12) return keyId;
+      return keyId.slice(0, 9) + '••••' + keyId.slice(-4);
+    }
+
+    function renderRazorpayModalContent(subtotal, fee, total) {
+      const cfg = state.razorpayConfig || {};
+      const rzpReady = !!cfg.configured;
+      const isOnline = !window.CHOCOLETTY_OFFLINE_BUNDLE && location.protocol !== 'file:' && navigator.onLine;
+      const modeBadge = rzpReady
+        ? (cfg.mode === 'live'
+            ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#2A7B5B] text-white">LIVE SECURED</span>`
+            : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#C97822] text-white">TEST MODE</span>`)
+        : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[#B3261E] text-white">KEYS PENDING</span>`;
+
+      document.getElementById('razorpayModalBody').innerHTML = `
+        <div class="flex items-center justify-between p-3.5 rounded-xl text-white" style="background:linear-gradient(135deg,#072654 0%,#133d7a 100%);">
+          <div>
+            <div class="text-[11px] opacity-85 font-semibold flex items-center gap-1.5">
+              <span>Razorpay Trusted Checkout</span>
+            </div>
+            <div class="text-sm font-extrabold">Chocoletty Treat</div>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="text-lg font-black">${inr(total)}</span>
+            <button onclick="document.getElementById('razorpayModal').classList.add('hidden')" aria-label="Close" class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold">✕</button>
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          <div class="text-xs font-bold text-[var(--muted-foreground)]">Select Payment Option</div>
+
+          <label class="flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer transition ${state.paymentOption === 'razorpay' ? 'border-[#2B83EA] bg-[#EEF5FF]' : 'border-[var(--border)] bg-[var(--content)]'}">
+            <input type="radio" name="payOpt" value="razorpay" class="mt-0.5" ${state.paymentOption === 'razorpay' ? 'checked' : ''} onchange="state.paymentOption='razorpay'; renderRazorpayModalContent(${subtotal}, ${fee}, ${total});" />
+            <div class="flex-1 space-y-1">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-extrabold text-[#072654]">Pay Online with Razorpay</span>
+                ${modeBadge}
+              </div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">UPI (GPay, PhonePe, Paytm), Credit / Debit Card, NetBanking &amp; Wallets</div>
+              ${!rzpReady ? `<div class="text-[11px] font-semibold text-[#B3261E] bg-white/80 border border-[#F2C6C4] rounded-lg px-2 py-1 mt-1">Online gateway awaits Razorpay keys on Render (<code>RAZORPAY_KEY_ID</code> &amp; <code>RAZORPAY_KEY_SECRET</code>). Use Cash on Delivery for now.</div>` : ''}
+            </div>
+          </label>
+
+          <label class="flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer transition ${state.paymentOption === 'cod' ? 'border-[var(--success)] bg-[#EFFAF4]' : 'border-[var(--border)] bg-[var(--content)]'}">
+            <input type="radio" name="payOpt" value="cod" class="mt-0.5" ${state.paymentOption === 'cod' ? 'checked' : ''} onchange="state.paymentOption='cod'; renderRazorpayModalContent(${subtotal}, ${fee}, ${total});" />
+            <div class="flex-1 space-y-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-extrabold text-[var(--foreground)]">Cash on Delivery (COD)</span>
+                <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--foreground)]">AVAILABLE</span>
+              </div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">Pay cash or UPI when your chilled chocolate box arrives</div>
+            </div>
+          </label>
+        </div>
+
+        <div class="text-[11px] text-[var(--muted-foreground)] bg-[var(--content)] border border-[var(--border)] rounded-xl p-2.5 flex items-center justify-between">
+          <span>Items: <strong>${inr(subtotal)}</strong> • Delivery: <strong>${fee === 0 ? 'FREE' : inr(fee)}</strong></span>
+          <span class="font-extrabold text-[var(--foreground)]">Total: ${inr(total)}</span>
+        </div>
+
+        <div class="flex gap-2">
+          <button onclick="document.getElementById('razorpayModal').classList.add('hidden')" class="w-24 text-xs font-bold px-3 py-2.5 rounded-xl border border-[var(--border)]">Close</button>
+          ${state.paymentOption === 'razorpay'
+            ? `<button onclick="startRazorpayOnlinePayment(${subtotal}, ${fee}, ${total})" ${(!rzpReady || !isOnline || state.razorpayBusy) ? 'disabled' : ''} class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white disabled:opacity-50" style="background:#2B83EA;">${state.razorpayBusy ? 'Opening Razorpay...' : (!isOnline ? 'Internet Required for Online Pay' : (!rzpReady ? 'Razorpay Keys Not Configured' : `Pay ${inr(total)} via Razorpay`))}</button>`
+            : `<button onclick="completeCodOrder(${subtotal}, ${fee}, ${total})" ${state.razorpayBusy ? 'disabled' : ''} class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white disabled:opacity-50" style="background:#2A7B5B;">${state.razorpayBusy ? 'Placing Order...' : `Place COD Order • ${inr(total)}`}</button>`
+          }
+        </div>
+      `;
+    }
+
     async function openRazorpayCheckout(e) {
       e.preventDefault();
       const name = document.getElementById('ckName').value.trim();
@@ -1672,40 +1790,128 @@
       const fee = subtotal >= 999 ? 0 : 60;
       const total = subtotal + fee;
 
-      document.getElementById('razorpayModalBody').innerHTML = `
-        <div class="flex items-center justify-between p-3 rounded-xl text-white" style="background:#072654;">
-          <div>
-            <div class="text-xs opacity-80">Razorpay Trusted Checkout</div>
-            <div class="text-sm font-extrabold">Chocoletty Treat</div>
-          </div>
-          <div class="flex items-center gap-2.5">
-            <span class="text-lg font-black">${inr(total)}</span>
-            <button onclick="document.getElementById('razorpayModal').classList.add('hidden')" aria-label="Close" class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold">✕</button>
-          </div>
-        </div>
-        <div class="space-y-2">
-          <div class="text-xs font-bold text-[var(--muted-foreground)]">Select Payment Method</div>
-          ${['UPI (GPay / PhonePe / Paytm)', 'Credit / Debit Card (Visa / RuPay)', 'NetBanking / Wallets', 'Cash on Delivery'].map(m => `
-            <label class="flex items-center gap-2.5 p-2.5 rounded-xl border border-[var(--border)] bg-[var(--content)] cursor-pointer text-xs font-semibold">
-              <input type="radio" name="rzpMethod" value="${m}" ${state.razorpayMethod === m ? 'checked' : ''} onchange="state.razorpayMethod='${m}'" />
-              <span>${m}</span>
-            </label>
-          `).join('')}
-        </div>
-        <div class="flex gap-2">
-          <button onclick="document.getElementById('razorpayModal').classList.add('hidden')" class="flex-1 text-xs font-bold px-3 py-2.5 rounded-xl border border-[var(--border)]">Close</button>
-          <button onclick="completeRazorpayPayment(${subtotal}, ${fee}, ${total})" class="flex-1 text-xs font-extrabold px-4 py-2.5 rounded-xl text-white" style="background:#2B83EA;">Pay ${inr(total)} Now</button>
-        </div>
-      `;
+      await loadRazorpayConfig(true);
+      state.paymentOption = state.razorpayConfig.configured ? 'razorpay' : 'cod';
+      state.razorpayBusy = false;
+      renderRazorpayModalContent(subtotal, fee, total);
       document.getElementById('razorpayModal').classList.remove('hidden');
     }
 
-    function completeRazorpayPayment(subtotal, fee, total) {
+    async function startRazorpayOnlinePayment(subtotal, fee, total) {
+      if (state.razorpayBusy) return;
+      const c = window._pendingCustomer;
+      if (!c) return;
+      state.razorpayBusy = true;
+      renderRazorpayModalContent(subtotal, fee, total);
+      try {
+        await ensureRazorpaySdkLoaded();
+        const createRes = await fetch('/api/razorpay/create-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: c.name,
+            phone: c.phone,
+            address: c.addr,
+            destLat: c.destLat,
+            destLng: c.destLng,
+            destAccuracy: c.destAccuracy || null,
+            items: state.cart.map(i => ({ productId: i.productId, title: i.title, qty: i.qty, imageSrc: i.imageSrc })),
+          }),
+        });
+        const orderData = await createRes.json().catch(() => ({}));
+        if (!createRes.ok || !orderData.ok || !orderData.orderId) {
+          throw new Error(orderData.error || 'Could not initiate Razorpay order.');
+        }
+
+        const options = {
+          key: orderData.keyId,
+          amount: orderData.amount,
+          currency: orderData.currency || 'INR',
+          name: 'Chocoletty Treat',
+          description: `Handcrafted Chocolates (${state.cart.reduce((s, i) => s + i.qty, 0)} item(s))`,
+          order_id: orderData.orderId,
+          prefill: {
+            name: c.name,
+            contact: c.phone,
+          },
+          notes: {
+            address: c.addr,
+          },
+          theme: {
+            color: '#2B1710',
+          },
+          handler: async function (rzpResponse) {
+            await verifyRazorpayPayment(rzpResponse);
+          },
+          modal: {
+            ondismiss: function () {
+              state.razorpayBusy = false;
+              showToast('Payment cancelled — your bag is still saved.');
+              const modal = document.getElementById('razorpayModal');
+              if (modal && !modal.classList.contains('hidden')) {
+                renderRazorpayModalContent(subtotal, fee, total);
+              }
+            },
+          },
+        };
+
+        document.getElementById('razorpayModal').classList.add('hidden');
+        const rzp = new window.Razorpay(options);
+        rzp.on('payment.failed', function (resp) {
+          state.razorpayBusy = false;
+          const desc = (resp && resp.error && resp.error.description) ? resp.error.description : 'Payment failed. Please try again.';
+          showToast('Payment failed: ' + desc);
+          renderRazorpayModalContent(subtotal, fee, total);
+          document.getElementById('razorpayModal').classList.remove('hidden');
+        });
+        rzp.open();
+      } catch (err) {
+        state.razorpayBusy = false;
+        showToast(err && err.message ? err.message : 'Unable to start Razorpay checkout.');
+        renderRazorpayModalContent(subtotal, fee, total);
+      }
+    }
+
+    async function verifyRazorpayPayment(rzpResponse) {
+      quickTransition(async () => {
+        try {
+          const verifyRes = await fetch('/api/razorpay/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              razorpay_order_id: rzpResponse.razorpay_order_id,
+              razorpay_payment_id: rzpResponse.razorpay_payment_id,
+              razorpay_signature: rzpResponse.razorpay_signature,
+            }),
+          });
+          const data = await verifyRes.json().catch(() => ({}));
+          if (!verifyRes.ok || !data.ok || !data.order) {
+            throw new Error(data.error || 'Signature verification failed.');
+          }
+          const verifiedOrder = data.order;
+          const exists = state.orders.some(o => o.id === verifiedOrder.id || o.payId === verifiedOrder.payId);
+          if (!exists) state.orders.unshift(verifiedOrder);
+          state.cart = [];
+          state.razorpayBusy = false;
+          saveCachedOfflineState();
+          broadcastSyncUpdate();
+          render();
+          showCinematicOrderConfirmed(verifiedOrder);
+        } catch (err) {
+          state.razorpayBusy = false;
+          showToast('Verification issue: ' + (err && err.message ? err.message : 'Contact support with Payment ID ' + (rzpResponse.razorpay_payment_id || '')));
+          render();
+        }
+      });
+    }
+
+    function completeCodOrder(subtotal, fee, total) {
       document.getElementById('razorpayModal').classList.add('hidden');
+      state.razorpayBusy = false;
       quickTransition(async () => {
         const c = window._pendingCustomer;
         const seq = state.orderSeq++;
-        const payId = 'pay_Rzp' + Math.floor(100000 + Math.random() * 899999);
+        const payId = 'COD-' + seq;
         const newOrder = {
           id: 'ord-' + seq,
           code: 'ORD-' + seq,
@@ -1720,10 +1926,12 @@
           deliveryFee: fee,
           total,
           stageIdx: 0,
-          courierNote: 'Order received • Assigned to small-batch chocolatier',
+          courierNote: 'Order received • Cash on Delivery confirmed',
           sealCode: 'SEAL-GLD-' + seq,
-          payMethod: state.razorpayMethod,
+          payMethod: 'Cash on Delivery',
           payId,
+          paymentVerified: false,
+          paymentStatus: 'cod',
           createdAt: new Date().toISOString(),
         };
         let savedOnline = false;
@@ -1757,6 +1965,17 @@
     }
 
     function showCinematicOrderConfirmed(order) {
+      const isCod = (order.payMethod || '').toLowerCase().includes('cash on delivery');
+      const badgeText = isCod
+        ? 'Order Confirmed • Cash on Delivery'
+        : (order.paymentVerified ? 'Payment Verified • Razorpay Secured' : 'Payment Successful • Order Sealed');
+      const subText = order.offlinePending
+        ? 'Saved locally in Offline Mode! It will automatically sync to Chocoletty Treat when back online.'
+        : (isCod ? 'Pay cash or UPI on delivery. Your handcrafted chocolate batch is now queued.' : 'Your Razorpay payment is cryptographically verified and your handcrafted chocolate batch is now queued.');
+      const payLine = isCod
+        ? `Payment: Cash on Delivery (${order.payId})`
+        : `Razorpay Verified: ${order.payId} (${order.payMethod})${order.razorpayOrderId ? ` • ${order.razorpayOrderId}` : ''}`;
+
       const logoMarkup = state.logoDataUrl
         ? `<img src="${resolveMediaUrl(state.logoDataUrl)}" alt="Brand Logo" class="w-full h-full object-contain p-2" />`
         : `<div class="flex flex-col items-center justify-center text-[#2B1710]"><span class="text-3xl font-black tracking-tight">CT</span><span class="text-xs font-extrabold uppercase tracking-widest">Chocoletty</span></div>`;
@@ -1772,14 +1991,14 @@
           </div>
 
           <div class="space-y-1">
-            <div class="inline-block px-3 py-1 rounded-full text-xs font-extrabold tracking-widest uppercase" style="background:rgba(210,150,75,0.28); color:#F3D49C;">Payment Successful • Order Sealed</div>
+            <div class="inline-block px-3 py-1 rounded-full text-xs font-extrabold tracking-widest uppercase" style="background:rgba(210,150,75,0.28); color:#F3D49C;">${badgeText}</div>
             <h2 class="text-3xl font-black tracking-wide" style="color:#F3D49C;">THANK YOU!</h2>
-            <p class="text-xs opacity-95">${order.offlinePending ? 'Saved locally in Offline Mode! It will automatically sync to Chocoletty Treat when back online.' : 'Your payment is verified and your handcrafted chocolate batch is now queued.'}</p>
+            <p class="text-xs opacity-95">${subText}</p>
           </div>
 
           <div class="p-3 rounded-2xl text-xs space-y-1" style="background: rgba(0,0,0,0.38); border:1px solid rgba(210,150,75,0.45);">
             <div class="font-extrabold text-sm" style="color:#F3D49C;">${order.code} • ${order.sealCode}</div>
-            <div class="opacity-90">Razorpay Verified: ${order.payId} (${order.payMethod})</div>
+            <div class="opacity-90">${payLine}</div>
           </div>
 
           <div class="flex flex-col sm:flex-row gap-2.5">
@@ -2270,12 +2489,12 @@
               <h2 class="text-lg font-black">CHOCOLETTY TREAT • TAX INVOICE</h2>
               <div class="text-xs text-[var(--muted-foreground)]">Invoice: INV-${o.code} • Date: ${new Date(o.createdAt || Date.now()).toLocaleDateString()}</div>
             </div>
-            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-[var(--success)] text-white">PAID</span>
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full ${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'bg-[#C97822]' : 'bg-[var(--success)]'} text-white">${(o.payMethod || '').toLowerCase().includes('cash on delivery') ? 'COD • PAY ON DELIVERY' : (o.paymentVerified ? 'PAID • VERIFIED' : 'PAID')}</span>
           </div>
           <div class="text-xs space-y-1">
             <div><strong>Billed To:</strong> ${o.customer} (${o.phone})</div>
             <div><strong>Delivery Address:</strong> ${o.address}</div>
-            <div><strong>Razorpay Ref:</strong> ${o.payId} (${o.payMethod}) • <strong>Seal ID:</strong> ${o.sealCode}</div>
+            <div><strong>Payment Ref:</strong> ${o.payId} (${o.payMethod})${o.razorpayOrderId ? ` • <strong>Order ID:</strong> ${o.razorpayOrderId}` : ''} • <strong>Seal ID:</strong> ${o.sealCode}</div>
           </div>
           <table class="w-full text-xs border-collapse">
             <thead>
@@ -2624,7 +2843,8 @@
               ${state.checkoutGeoStatus ? `<div id="checkoutGeoStatusText" class="text-[11px] font-semibold text-[var(--success)]">${state.checkoutGeoStatus}</div>` : ''}
               ${(state.checkoutLat != null && state.checkoutLng != null) ? `<div id="checkoutPreviewMap" class="w-full h-36 rounded-xl border border-[var(--border)] overflow-hidden z-0"></div>` : ''}
             </div>
-            <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl text-white" style="background:#072654;">Pay with Razorpay • ${inr(subtotal + fee)}</button>
+            <button type="submit" class="w-full text-xs font-extrabold px-4 py-3 rounded-xl text-white" style="background:#072654;">${state.razorpayConfig && state.razorpayConfig.configured ? `Pay with Razorpay / COD • ${inr(subtotal + fee)}` : `Checkout (Razorpay / COD) • ${inr(subtotal + fee)}`}</button>
+            <div class="text-[11px] text-center text-[var(--muted-foreground)] font-semibold">UPI (GPay • PhonePe • Paytm) • Cards • NetBanking • COD</div>
           </form>
         </div>
       `;
@@ -3025,6 +3245,20 @@
 
       return `
         <div class="space-y-4">
+          <div class="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${state.razorpayConfig && state.razorpayConfig.configured ? 'bg-[#EFFAF4] border-[#2A7B5B]' : 'bg-[#FFF4E0] border-[#D2964B]'}">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-sm font-extrabold">Razorpay Payment Gateway</span>
+                <span class="text-[10px] font-black px-2 py-0.5 rounded-full text-white ${state.razorpayConfig && state.razorpayConfig.configured ? (state.razorpayConfig.mode === 'live' ? 'bg-[#2A7B5B]' : 'bg-[#C97822]') : 'bg-[#B3261E]'}">${state.razorpayConfig && state.razorpayConfig.configured ? (state.razorpayConfig.mode === 'live' ? 'LIVE MODE ACTIVE' : 'TEST MODE ACTIVE') : 'KEYS NOT CONFIGURED'}</span>
+              </div>
+              <div class="text-xs text-[var(--muted-foreground)]">
+                Key ID: <strong>${maskKeyId(state.razorpayConfig && state.razorpayConfig.keyId)}</strong> • Webhook: <strong>${state.razorpayConfig && state.razorpayConfig.webhookConfigured ? 'Configured' : 'Optional'}</strong>
+              </div>
+              ${!(state.razorpayConfig && state.razorpayConfig.configured) ? `<div class="text-[11px] font-semibold text-[#5B3120]">Add <code>RAZORPAY_KEY_ID</code> &amp; <code>RAZORPAY_KEY_SECRET</code> (plus optional <code>RAZORPAY_WEBHOOK_SECRET</code>) in Render → Environment to enable live UPI / Card / NetBanking payments.</div>` : ''}
+            </div>
+            <button onclick="loadRazorpayConfig(false)" class="text-xs font-extrabold px-3 py-2 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)]">↻ Check Status</button>
+          </div>
+
           <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4">
               <div class="text-xs text-[var(--muted-foreground)] font-semibold">This Week Products Sold</div>
@@ -3157,6 +3391,7 @@
     render();
     updateOfflineBanner();
     verifyAdminSession();
+    loadRazorpayConfig(true);
     syncLoad(true);
     setInterval(() => syncLoad(false), 3000);
 

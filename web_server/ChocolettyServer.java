@@ -8,23 +8,32 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
+import java.net.URL;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 public class ChocolettyServer {
     private static final int PORT = 8080;
@@ -65,7 +74,26 @@ public class ChocolettyServer {
         }
     }
 
+    private static class PendingRazorpayOrder {
+        String razorpayOrderId;
+        String customer;
+        String phone;
+        String address;
+        Double destLat;
+        Double destLng;
+        Double destAccuracy;
+        String itemsJson;
+        int subtotal;
+        int deliveryFee;
+        int total;
+        long amountPaise;
+        long createdAtMs;
+        String completedOrderJson;
+    }
+
     private static final Map<String, SessionInfo> VALID_TOKENS = new ConcurrentHashMap<>();
+    private static final Map<String, PendingRazorpayOrder> PENDING_RZP_ORDERS = new ConcurrentHashMap<>();
+    private static final Set<String> PROCESSED_RZP_PAYMENTS = ConcurrentHashMap.newKeySet();
 
     public static void main(String[] args) throws Exception {
         Files.createDirectories(UPLOADS_DIR);
@@ -135,6 +163,12 @@ public class ChocolettyServer {
         server.createContext("/api/tickets", ChocolettyServer::handleCustomerTicket);
         server.createContext("/api/customer/register", ChocolettyServer::handleCustomerRegister);
         server.createContext("/api/customer/login", ChocolettyServer::handleCustomerLogin);
+
+        // Razorpay payment endpoints
+        server.createContext("/api/razorpay/config", ChocolettyServer::handleRazorpayConfig);
+        server.createContext("/api/razorpay/create-order", ChocolettyServer::handleRazorpayCreateOrder);
+        server.createContext("/api/razorpay/verify", ChocolettyServer::handleRazorpayVerify);
+        server.createContext("/api/razorpay/webhook", ChocolettyServer::handleRazorpayWebhook);
 
         // Admin auth + protected admin endpoints
         server.createContext("/api/admin/login", ChocolettyServer::handleAdminLogin);
@@ -553,6 +587,14 @@ public class ChocolettyServer {
             sendJson(exchange, 400, "{\"error\":\"Invalid order payload\"}");
             return;
         }
+        String payMethod = extractJsonString(orderJson, "payMethod");
+        String payId = extractJsonString(orderJson, "payId");
+        boolean isCod = payMethod != null && payMethod.toLowerCase().contains("cash on delivery");
+        boolean isRzpId = payId != null && payId.startsWith("pay_");
+        if (!isCod && isRzpId) {
+            sendJson(exchange, 400, "{\"error\":\"Razorpay payments must be verified via /api/razorpay/verify\"}");
+            return;
+        }
         synchronized (ChocolettyServer.class) {
             if (!Files.exists(STATE_FILE)) {
                 sendJson(exchange, 409, "{\"error\":\"Store not initialized\"}");
@@ -563,6 +605,687 @@ public class ChocolettyServer {
             writeStateAtomically(updated.getBytes(StandardCharsets.UTF_8));
         }
         sendJson(exchange, 200, "{\"ok\":true}");
+    }
+
+    // =========================================================
+    // RAZORPAY LIVE / TEST PAYMENT INTEGRATION
+    // =========================================================
+    private static String getEnvTrimmed(String name) {
+        String v = System.getenv(name);
+        if (v == null) return "";
+        return v.trim();
+    }
+
+    private static String getRazorpayKeyId() {
+        return getEnvTrimmed("RAZORPAY_KEY_ID");
+    }
+
+    private static String getRazorpayKeySecret() {
+        return getEnvTrimmed("RAZORPAY_KEY_SECRET");
+    }
+
+    private static String getRazorpayWebhookSecret() {
+        return getEnvTrimmed("RAZORPAY_WEBHOOK_SECRET");
+    }
+
+    private static boolean isRazorpayConfigured() {
+        return !getRazorpayKeyId().isEmpty() && !getRazorpayKeySecret().isEmpty();
+    }
+
+    private static String detectRazorpayMode(String keyId) {
+        if (keyId == null || keyId.isEmpty()) return null;
+        if (keyId.startsWith("rzp_live_")) return "live";
+        if (keyId.startsWith("rzp_test_")) return "test";
+        return "configured";
+    }
+
+    private static void handleRazorpayConfig(HttpExchange exchange) throws IOException {
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        boolean configured = isRazorpayConfigured();
+        String keyId = configured ? getRazorpayKeyId() : "";
+        String mode = configured ? detectRazorpayMode(keyId) : null;
+        boolean webhookConfigured = !getRazorpayWebhookSecret().isEmpty();
+        String json = "{\"configured\":" + configured
+                + ",\"keyId\":" + (configured ? "\"" + escapeJson(keyId) + "\"" : "null")
+                + ",\"mode\":" + (mode != null ? "\"" + escapeJson(mode) + "\"" : "null")
+                + ",\"webhookConfigured\":" + webhookConfigured + "}";
+        sendJson(exchange, 200, json);
+    }
+
+    private static void cleanupOldPendingOrders() {
+        long cutoff = System.currentTimeMillis() - (2L * 60L * 60L * 1000L);
+        PENDING_RZP_ORDERS.entrySet().removeIf(e -> e.getValue().createdAtMs < cutoff);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void handleRazorpayCreateOrder(HttpExchange exchange) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        if (!isRazorpayConfigured()) {
+            sendJson(exchange, 503, "{\"ok\":false,\"error\":\"Razorpay is not configured on the server yet. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Render Environment.\"}");
+            return;
+        }
+        cleanupOldPendingOrders();
+        String body = new String(readAllBytes(exchange.getRequestBody()), StandardCharsets.UTF_8);
+        Object parsedObj;
+        try {
+            parsedObj = new MiniJsonParser(body).parse();
+        } catch (Exception ex) {
+            sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Invalid JSON request body\"}");
+            return;
+        }
+        if (!(parsedObj instanceof Map)) {
+            sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Invalid JSON object\"}");
+            return;
+        }
+        Map<String, Object> req = (Map<String, Object>) parsedObj;
+        String name = asString(req.get("name")).trim();
+        String phone = asString(req.get("phone")).trim();
+        String address = asString(req.get("address")).trim();
+        Double destLat = asDouble(req.get("destLat"));
+        Double destLng = asDouble(req.get("destLng"));
+        Double destAccuracy = asDouble(req.get("destAccuracy"));
+        Object rawItems = req.get("items");
+
+        if (name.isEmpty() || phone.isEmpty() || address.isEmpty()) {
+            sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Name, phone, and delivery address are required.\"}");
+            return;
+        }
+        if (!(rawItems instanceof List) || ((List<?>) rawItems).isEmpty()) {
+            sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Cart is empty.\"}");
+            return;
+        }
+
+        // Load authoritative product prices from state.json
+        Map<String, Map<String, Object>> productMap = new HashMap<>();
+        synchronized (ChocolettyServer.class) {
+            if (!Files.exists(STATE_FILE)) {
+                sendJson(exchange, 409, "{\"ok\":false,\"error\":\"Store not initialized\"}");
+                return;
+            }
+            String stateStr = new String(Files.readAllBytes(STATE_FILE), StandardCharsets.UTF_8);
+            try {
+                Object stateObj = new MiniJsonParser(stateStr).parse();
+                if (stateObj instanceof Map) {
+                    Object prods = ((Map<String, Object>) stateObj).get("products");
+                    if (prods instanceof List) {
+                        for (Object p : (List<?>) prods) {
+                            if (p instanceof Map) {
+                                Map<String, Object> pm = (Map<String, Object>) p;
+                                String pid = asString(pm.get("id"));
+                                if (!pid.isEmpty()) {
+                                    productMap.put(pid, pm);
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                sendJson(exchange, 500, "{\"ok\":false,\"error\":\"Could not read store catalog prices\"}");
+                return;
+            }
+        }
+
+        int subtotal = 0;
+        StringBuilder itemsJson = new StringBuilder("[");
+        int count = 0;
+        for (Object itemObj : (List<?>) rawItems) {
+            if (!(itemObj instanceof Map)) {
+                sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Invalid cart item\"}");
+                return;
+            }
+            Map<String, Object> item = (Map<String, Object>) itemObj;
+            String productId = asString(item.get("productId")).trim();
+            int qty = asInt(item.get("qty"), 0);
+            if (qty <= 0 || qty > 99) {
+                sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Invalid quantity for item\"}");
+                return;
+            }
+            Map<String, Object> prod = productMap.get(productId);
+            if (prod == null) {
+                sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Product not found: " + escapeJson(productId) + "\"}");
+                return;
+            }
+            int unitPrice = asInt(prod.get("price"), -1);
+            if (unitPrice <= 0) {
+                sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Invalid catalog price for product\"}");
+                return;
+            }
+            String title = asString(prod.get("name"));
+            if (title.isEmpty()) title = asString(item.get("title"));
+            String imageSrc = "";
+            Object imagesObj = prod.get("images");
+            if (imagesObj instanceof List && !((List<?>) imagesObj).isEmpty()) {
+                imageSrc = asString(((List<?>) imagesObj).get(0));
+            }
+            if (imageSrc.isEmpty()) {
+                imageSrc = asString(item.get("imageSrc"));
+            }
+            subtotal += unitPrice * qty;
+            if (count > 0) itemsJson.append(",");
+            itemsJson.append("{\"productId\":\"").append(escapeJson(productId))
+                     .append("\",\"title\":\"").append(escapeJson(title))
+                     .append("\",\"qty\":").append(qty)
+                     .append(",\"unitPrice\":").append(unitPrice)
+                     .append(",\"imageSrc\":\"").append(escapeJson(imageSrc))
+                     .append("\"}");
+            count++;
+        }
+        itemsJson.append("]");
+
+        int deliveryFee = subtotal >= 999 ? 0 : 60;
+        int total = subtotal + deliveryFee;
+        long amountPaise = total * 100L;
+        if (amountPaise < 100L) {
+            sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Order total must be at least ₹1.\"}");
+            return;
+        }
+
+        String receipt = "rcpt_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 6);
+        String rzpReqBody = "{\"amount\":" + amountPaise
+                + ",\"currency\":\"INR\""
+                + ",\"receipt\":\"" + escapeJson(receipt) + "\""
+                + ",\"notes\":{\"customer\":\"" + escapeJson(truncate(name, 100))
+                + "\",\"phone\":\"" + escapeJson(truncate(phone, 40)) + "\"}}";
+
+        HttpResponseData rzpResp = callRazorpayApi("POST", "/v1/orders", rzpReqBody);
+        if (rzpResp.status < 200 || rzpResp.status >= 300) {
+            System.err.println("Razorpay create-order error " + rzpResp.status + ": " + rzpResp.body);
+            sendJson(exchange, 502, "{\"ok\":false,\"error\":\"Razorpay rejected order creation. Check API keys and account status.\"}");
+            return;
+        }
+
+        String rzpOrderId = extractJsonString(rzpResp.body, "id");
+        if (rzpOrderId == null || rzpOrderId.trim().isEmpty()) {
+            sendJson(exchange, 502, "{\"ok\":false,\"error\":\"Invalid response from Razorpay Orders API\"}");
+            return;
+        }
+
+        PendingRazorpayOrder pending = new PendingRazorpayOrder();
+        pending.razorpayOrderId = rzpOrderId;
+        pending.customer = name;
+        pending.phone = phone;
+        pending.address = address;
+        pending.destLat = destLat;
+        pending.destLng = destLng;
+        pending.destAccuracy = destAccuracy;
+        pending.itemsJson = itemsJson.toString();
+        pending.subtotal = subtotal;
+        pending.deliveryFee = deliveryFee;
+        pending.total = total;
+        pending.amountPaise = amountPaise;
+        pending.createdAtMs = System.currentTimeMillis();
+        PENDING_RZP_ORDERS.put(rzpOrderId, pending);
+
+        String keyId = getRazorpayKeyId();
+        String respJson = "{\"ok\":true"
+                + ",\"orderId\":\"" + escapeJson(rzpOrderId) + "\""
+                + ",\"amount\":" + amountPaise
+                + ",\"currency\":\"INR\""
+                + ",\"keyId\":\"" + escapeJson(keyId) + "\""
+                + ",\"mode\":\"" + escapeJson(detectRazorpayMode(keyId)) + "\""
+                + ",\"receipt\":\"" + escapeJson(receipt) + "\""
+                + ",\"subtotal\":" + subtotal
+                + ",\"deliveryFee\":" + deliveryFee
+                + ",\"total\":" + total + "}";
+        sendJson(exchange, 200, respJson);
+    }
+
+    private static void handleRazorpayVerify(HttpExchange exchange) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        if (!isRazorpayConfigured()) {
+            sendJson(exchange, 503, "{\"ok\":false,\"error\":\"Razorpay is not configured on the server.\"}");
+            return;
+        }
+        String body = new String(readAllBytes(exchange.getRequestBody()), StandardCharsets.UTF_8);
+        String rzpOrderId = extractJsonString(body, "razorpay_order_id");
+        String rzpPaymentId = extractJsonString(body, "razorpay_payment_id");
+        String rzpSignature = extractJsonString(body, "razorpay_signature");
+
+        if (isNullOrEmpty(rzpOrderId) || isNullOrEmpty(rzpPaymentId) || isNullOrEmpty(rzpSignature)) {
+            sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Missing Razorpay payment verification fields.\"}");
+            return;
+        }
+
+        // Verify HMAC-SHA256 signature using constant-time comparison
+        String expectedSig;
+        try {
+            expectedSig = hmacSha256Hex(rzpOrderId + "|" + rzpPaymentId, getRazorpayKeySecret());
+        } catch (Exception ex) {
+            sendJson(exchange, 500, "{\"ok\":false,\"error\":\"Signature verification error.\"}");
+            return;
+        }
+        byte[] expectedBytes = expectedSig.getBytes(StandardCharsets.UTF_8);
+        byte[] providedBytes = rzpSignature.trim().toLowerCase().getBytes(StandardCharsets.UTF_8);
+        if (!MessageDigest.isEqual(expectedBytes, providedBytes)) {
+            sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Payment signature verification failed.\"}");
+            return;
+        }
+
+        PendingRazorpayOrder pending = PENDING_RZP_ORDERS.get(rzpOrderId);
+        if (pending == null) {
+            sendJson(exchange, 404, "{\"ok\":false,\"error\":\"Pending order session expired or not found. Contact support with Payment ID: " + escapeJson(rzpPaymentId) + "\"}");
+            return;
+        }
+        if (pending.completedOrderJson != null) {
+            sendJson(exchange, 200, "{\"ok\":true,\"duplicate\":true,\"order\":" + pending.completedOrderJson + "}");
+            return;
+        }
+
+        // Confirm payment status & method directly with Razorpay API
+        String payMethodLabel = "Razorpay Online";
+        String paymentStatus = "verified";
+        HttpResponseData payResp = callRazorpayApi("GET", "/v1/payments/" + rzpPaymentId, null);
+        if (payResp.status >= 200 && payResp.status < 300) {
+            try {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> payObj = (Map<String, Object>) new MiniJsonParser(payResp.body).parse();
+                String fetchedOrderId = asString(payObj.get("order_id"));
+                String fetchedStatus = asString(payObj.get("status"));
+                int fetchedAmount = asInt(payObj.get("amount"), 0);
+                String fetchedMethod = asString(payObj.get("method"));
+                if (!fetchedOrderId.isEmpty() && !fetchedOrderId.equals(rzpOrderId)) {
+                    sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Razorpay order ID mismatch.\"}");
+                    return;
+                }
+                if (fetchedAmount > 0 && fetchedAmount != pending.amountPaise) {
+                    sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Razorpay payment amount mismatch.\"}");
+                    return;
+                }
+                if (!fetchedStatus.isEmpty() && !fetchedStatus.equals("captured") && !fetchedStatus.equals("authorized")) {
+                    sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Payment not completed (status: " + escapeJson(fetchedStatus) + ").\"}");
+                    return;
+                }
+                if (!fetchedStatus.isEmpty()) {
+                    paymentStatus = fetchedStatus;
+                }
+                payMethodLabel = formatRazorpayMethod(fetchedMethod);
+            } catch (Exception ex) {
+                System.err.println("Razorpay payment parse warning: " + ex.getMessage());
+            }
+        } else {
+            System.err.println("Razorpay fetch payment warning " + payResp.status + ": " + payResp.body);
+        }
+
+        String savedOrderJson = finalizeRazorpayOrder(pending, rzpPaymentId, payMethodLabel, paymentStatus);
+        if (savedOrderJson == null) {
+            sendJson(exchange, 500, "{\"ok\":false,\"error\":\"Payment verified, but order save failed. Contact support with Payment ID: " + escapeJson(rzpPaymentId) + "\"}");
+            return;
+        }
+        sendJson(exchange, 200, "{\"ok\":true,\"order\":" + savedOrderJson + "}");
+    }
+
+    private static void handleRazorpayWebhook(HttpExchange exchange) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405, "{\"error\":\"Method not allowed\"}");
+            return;
+        }
+        String webhookSecret = getRazorpayWebhookSecret();
+        if (webhookSecret.isEmpty()) {
+            sendJson(exchange, 503, "{\"ok\":false,\"error\":\"RAZORPAY_WEBHOOK_SECRET not configured\"}");
+            return;
+        }
+        String sig = exchange.getRequestHeaders().getFirst("X-Razorpay-Signature");
+        String rawBody = new String(readAllBytes(exchange.getRequestBody()), StandardCharsets.UTF_8);
+        if (isNullOrEmpty(sig)) {
+            sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Missing webhook signature\"}");
+            return;
+        }
+        try {
+            String expected = hmacSha256Hex(rawBody, webhookSecret);
+            if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), sig.trim().toLowerCase().getBytes(StandardCharsets.UTF_8))) {
+                sendJson(exchange, 400, "{\"ok\":false,\"error\":\"Invalid webhook signature\"}");
+                return;
+            }
+        } catch (Exception ex) {
+            sendJson(exchange, 500, "{\"ok\":false,\"error\":\"Webhook verification error\"}");
+            return;
+        }
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> root = (Map<String, Object>) new MiniJsonParser(rawBody).parse();
+            String event = asString(root.get("event"));
+            if ("payment.captured".equals(event) || "order.paid".equals(event)) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> payload = root.get("payload") instanceof Map ? (Map<String, Object>) root.get("payload") : null;
+                @SuppressWarnings("unchecked")
+                Map<String, Object> paymentWrap = (payload != null && payload.get("payment") instanceof Map) ? (Map<String, Object>) payload.get("payment") : null;
+                @SuppressWarnings("unchecked")
+                Map<String, Object> entity = (paymentWrap != null && paymentWrap.get("entity") instanceof Map) ? (Map<String, Object>) paymentWrap.get("entity") : null;
+                if (entity != null) {
+                    String rzpOrderId = asString(entity.get("order_id"));
+                    String rzpPaymentId = asString(entity.get("id"));
+                    if (!rzpOrderId.isEmpty() && rzpPaymentId.startsWith("pay_")) {
+                        PendingRazorpayOrder pending = PENDING_RZP_ORDERS.get(rzpOrderId);
+                        if (pending != null && pending.completedOrderJson == null) {
+                            String method = formatRazorpayMethod(asString(entity.get("method")));
+                            finalizeRazorpayOrder(pending, rzpPaymentId, method, "captured");
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            System.err.println("Razorpay webhook parse warning: " + ex.getMessage());
+        }
+        sendJson(exchange, 200, "{\"ok\":true}");
+    }
+
+    private static synchronized String finalizeRazorpayOrder(PendingRazorpayOrder pending, String rzpPaymentId, String payMethodLabel, String paymentStatus) throws IOException {
+        if (pending.completedOrderJson != null) {
+            return pending.completedOrderJson;
+        }
+        if (!Files.exists(STATE_FILE)) {
+            return null;
+        }
+        String current = new String(Files.readAllBytes(STATE_FILE), StandardCharsets.UTF_8);
+        if (PROCESSED_RZP_PAYMENTS.contains(rzpPaymentId) || current.contains("\"payId\":\"" + escapeJson(rzpPaymentId) + "\"")) {
+            return pending.completedOrderJson;
+        }
+        int seq = extractNextOrderSeq(current);
+        String nextState = updateOrderSeqInJson(current, seq + 1);
+        String createdAt = Instant.now().toString();
+        String destLatStr = pending.destLat != null ? String.valueOf(pending.destLat) : "null";
+        String destLngStr = pending.destLng != null ? String.valueOf(pending.destLng) : "null";
+        String destAccStr = pending.destAccuracy != null ? String.valueOf(Math.round(pending.destAccuracy)) : "null";
+
+        String orderJson = "{"
+                + "\"id\":\"ord-" + seq + "\","
+                + "\"code\":\"ORD-" + seq + "\","
+                + "\"customer\":\"" + escapeJson(pending.customer) + "\","
+                + "\"phone\":\"" + escapeJson(pending.phone) + "\","
+                + "\"address\":\"" + escapeJson(pending.address) + "\","
+                + "\"destLat\":" + destLatStr + ","
+                + "\"destLng\":" + destLngStr + ","
+                + "\"destAccuracy\":" + destAccStr + ","
+                + "\"items\":" + pending.itemsJson + ","
+                + "\"subtotal\":" + pending.subtotal + ","
+                + "\"deliveryFee\":" + pending.deliveryFee + ","
+                + "\"total\":" + pending.total + ","
+                + "\"stageIdx\":0,"
+                + "\"courierNote\":\"Order received • Assigned to small-batch chocolatier\","
+                + "\"sealCode\":\"SEAL-GLD-" + seq + "\","
+                + "\"payMethod\":\"" + escapeJson(payMethodLabel) + "\","
+                + "\"payId\":\"" + escapeJson(rzpPaymentId) + "\","
+                + "\"razorpayOrderId\":\"" + escapeJson(pending.razorpayOrderId) + "\","
+                + "\"paymentVerified\":true,"
+                + "\"paymentStatus\":\"" + escapeJson(paymentStatus) + "\","
+                + "\"createdAt\":\"" + escapeJson(createdAt) + "\""
+                + "}";
+
+        String updated = prependToJsonArray(nextState, "orders", orderJson);
+        writeStateAtomically(updated.getBytes(StandardCharsets.UTF_8));
+        PROCESSED_RZP_PAYMENTS.add(rzpPaymentId);
+        pending.completedOrderJson = orderJson;
+        return orderJson;
+    }
+
+    private static int extractNextOrderSeq(String stateJson) {
+        int seq = extractJsonInt(stateJson, "orderSeq");
+        if (seq < 4020) seq = 4020;
+        Matcher m = Pattern.compile("\"code\"\\s*:\\s*\"ORD-(\\d+)\"").matcher(stateJson);
+        while (m.find()) {
+            try {
+                int num = Integer.parseInt(m.group(1));
+                if (num >= seq) seq = num + 1;
+            } catch (NumberFormatException ignored) {}
+        }
+        return seq;
+    }
+
+    private static String updateOrderSeqInJson(String stateJson, int nextSeq) {
+        Pattern p = Pattern.compile("\"orderSeq\"\\s*:\\s*\\d+");
+        Matcher m = p.matcher(stateJson);
+        if (m.find()) {
+            return stateJson.substring(0, m.start()) + "\"orderSeq\":" + nextSeq + stateJson.substring(m.end());
+        }
+        return stateJson;
+    }
+
+    private static String formatRazorpayMethod(String method) {
+        if (method == null || method.trim().isEmpty()) return "Razorpay Online";
+        String m = method.trim().toLowerCase();
+        if ("upi".equals(m)) return "Razorpay • UPI";
+        if ("card".equals(m)) return "Razorpay • Card";
+        if ("netbanking".equals(m)) return "Razorpay • NetBanking";
+        if ("wallet".equals(m)) return "Razorpay • Wallet";
+        if ("emi".equals(m)) return "Razorpay • EMI";
+        if ("paylater".equals(m)) return "Razorpay • Pay Later";
+        return "Razorpay • " + method.toUpperCase();
+    }
+
+    private static class HttpResponseData {
+        int status;
+        String body;
+        HttpResponseData(int status, String body) {
+            this.status = status;
+            this.body = body;
+        }
+    }
+
+    private static HttpResponseData callRazorpayApi(String method, String path, String jsonBody) throws IOException {
+        URL url = new URL("https://api.razorpay.com" + path);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(20000);
+        String auth = getRazorpayKeyId() + ":" + getRazorpayKeySecret();
+        String basic = Base64.getEncoder().encodeToString(auth.getBytes(StandardCharsets.UTF_8));
+        conn.setRequestProperty("Authorization", "Basic " + basic);
+        conn.setRequestProperty("Accept", "application/json");
+        if (jsonBody != null) {
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(bytes.length);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(bytes);
+            }
+        }
+        int status = conn.getResponseCode();
+        InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        String body = "";
+        if (is != null) {
+            try {
+                body = new String(readAllBytes(is), StandardCharsets.UTF_8);
+            } finally {
+                is.close();
+            }
+        }
+        return new HttpResponseData(status, body);
+    }
+
+    private static String hmacSha256Hex(String data, String secret) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] digest = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            sb.append(String.format("%02x", b & 0xff));
+        }
+        return sb.toString();
+    }
+
+    private static boolean isNullOrEmpty(String s) {
+        return s == null || s.trim().isEmpty();
+    }
+
+    private static String truncate(String s, int maxLen) {
+        if (s == null) return "";
+        return s.length() <= maxLen ? s : s.substring(0, maxLen);
+    }
+
+    private static String asString(Object o) {
+        return o == null ? "" : String.valueOf(o);
+    }
+
+    private static int asInt(Object o, int fallback) {
+        if (o instanceof Number) return ((Number) o).intValue();
+        if (o instanceof String) {
+            try { return (int) Math.round(Double.parseDouble(((String) o).trim())); } catch (NumberFormatException ignored) {}
+        }
+        return fallback;
+    }
+
+    private static Double asDouble(Object o) {
+        if (o instanceof Number) {
+            double d = ((Number) o).doubleValue();
+            return (Double.isNaN(d) || Double.isInfinite(d)) ? null : d;
+        }
+        if (o instanceof String) {
+            String s = ((String) o).trim();
+            if (s.isEmpty()) return null;
+            try {
+                double d = Double.parseDouble(s);
+                return (Double.isNaN(d) || Double.isInfinite(d)) ? null : d;
+            } catch (NumberFormatException ignored) {}
+        }
+        return null;
+    }
+
+    // Minimal zero-dependency JSON parser (Java 8 compatible)
+    private static class MiniJsonParser {
+        private final String s;
+        private int i;
+
+        MiniJsonParser(String s) {
+            this.s = s;
+            this.i = 0;
+        }
+
+        Object parse() {
+            skipWs();
+            Object v = parseValue();
+            return v;
+        }
+
+        private void skipWs() {
+            while (i < s.length()) {
+                char c = s.charAt(i);
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') i++;
+                else break;
+            }
+        }
+
+        private Object parseValue() {
+            skipWs();
+            if (i >= s.length()) throw new IllegalArgumentException("Unexpected end of JSON");
+            char c = s.charAt(i);
+            if (c == '{') return parseObject();
+            if (c == '[') return parseArray();
+            if (c == '"') return parseString();
+            if (c == 't') return parseLiteral("true", Boolean.TRUE);
+            if (c == 'f') return parseLiteral("false", Boolean.FALSE);
+            if (c == 'n') return parseLiteral("null", null);
+            return parseNumber();
+        }
+
+        private Map<String, Object> parseObject() {
+            Map<String, Object> map = new LinkedHashMap<>();
+            i++; // {
+            skipWs();
+            if (i < s.length() && s.charAt(i) == '}') { i++; return map; }
+            while (i < s.length()) {
+                skipWs();
+                String key = parseString();
+                skipWs();
+                if (i >= s.length() || s.charAt(i) != ':') throw new IllegalArgumentException("Expected :");
+                i++;
+                Object val = parseValue();
+                map.put(key, val);
+                skipWs();
+                if (i < s.length() && s.charAt(i) == ',') { i++; continue; }
+                if (i < s.length() && s.charAt(i) == '}') { i++; return map; }
+                throw new IllegalArgumentException("Expected , or }");
+            }
+            throw new IllegalArgumentException("Unclosed object");
+        }
+
+        private List<Object> parseArray() {
+            List<Object> list = new ArrayList<>();
+            i++; // [
+            skipWs();
+            if (i < s.length() && s.charAt(i) == ']') { i++; return list; }
+            while (i < s.length()) {
+                list.add(parseValue());
+                skipWs();
+                if (i < s.length() && s.charAt(i) == ',') { i++; continue; }
+                if (i < s.length() && s.charAt(i) == ']') { i++; return list; }
+                throw new IllegalArgumentException("Expected , or ]");
+            }
+            throw new IllegalArgumentException("Unclosed array");
+        }
+
+        private String parseString() {
+            if (s.charAt(i) != '"') throw new IllegalArgumentException("Expected \"");
+            i++;
+            StringBuilder sb = new StringBuilder();
+            while (i < s.length()) {
+                char c = s.charAt(i++);
+                if (c == '"') return sb.toString();
+                if (c == '\\') {
+                    if (i >= s.length()) throw new IllegalArgumentException("Unclosed escape");
+                    char e = s.charAt(i++);
+                    switch (e) {
+                        case '"': sb.append('"'); break;
+                        case '\\': sb.append('\\'); break;
+                        case '/': sb.append('/'); break;
+                        case 'b': sb.append('\b'); break;
+                        case 'f': sb.append('\f'); break;
+                        case 'n': sb.append('\n'); break;
+                        case 'r': sb.append('\r'); break;
+                        case 't': sb.append('\t'); break;
+                        case 'u':
+                            if (i + 4 > s.length()) throw new IllegalArgumentException("Bad unicode escape");
+                            int code = Integer.parseInt(s.substring(i, i + 4), 16);
+                            sb.append((char) code);
+                            i += 4;
+                            break;
+                        default: sb.append(e);
+                    }
+                } else {
+                    sb.append(c);
+                }
+            }
+            throw new IllegalArgumentException("Unclosed string");
+        }
+
+        private Object parseLiteral(String lit, Object val) {
+            if (s.startsWith(lit, i)) {
+                i += lit.length();
+                return val;
+            }
+            throw new IllegalArgumentException("Invalid literal at " + i);
+        }
+
+        private Number parseNumber() {
+            int start = i;
+            if (s.charAt(i) == '-') i++;
+            while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
+            boolean isFloat = false;
+            if (i < s.length() && s.charAt(i) == '.') {
+                isFloat = true;
+                i++;
+                while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
+            }
+            if (i < s.length() && (s.charAt(i) == 'e' || s.charAt(i) == 'E')) {
+                isFloat = true;
+                i++;
+                if (i < s.length() && (s.charAt(i) == '+' || s.charAt(i) == '-')) i++;
+                while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
+            }
+            String num = s.substring(start, i);
+            if (num.isEmpty()) throw new IllegalArgumentException("Expected number at " + start);
+            if (isFloat) return Double.parseDouble(num);
+            try { return Long.parseLong(num); } catch (NumberFormatException ex) { return Double.parseDouble(num); }
+        }
     }
 
     private static void handleCustomerTicket(HttpExchange exchange) throws IOException {
@@ -829,6 +1552,11 @@ public class ChocolettyServer {
     }
 
     private static String escapeJson(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+        if (s == null) return "";
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
     }
 }

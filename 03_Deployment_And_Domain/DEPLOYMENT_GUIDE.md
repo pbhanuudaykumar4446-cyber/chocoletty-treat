@@ -24,4 +24,10 @@
 
 ## Razorpay Live Payments Setup
 1. Sign up on `dashboard.razorpay.com` and complete Merchant KYC (PAN + Bank Account + FSSAI/Business details).
-2. Switch to **Live Mode**, generate **Key ID & Key Secret**, and connect Razorpay Checkout (`checkout.js`) with backend signature verification.
+2. First test with **Test Mode** keys (`rzp_test_...`), then switch to **Live Mode** (`rzp_live_...`) once KYC is approved.
+3. Generate **Key ID & Key Secret** in Razorpay Dashboard → **Account & Settings → API Keys**.
+4. In **Render Dashboard → chocoletty-treat → Environment**, add:
+   - `RAZORPAY_KEY_ID` = your Key ID (`rzp_test_...` or `rzp_live_...`)
+   - `RAZORPAY_KEY_SECRET` = your Key Secret (keep secret; never put in Git or frontend code)
+   - `RAZORPAY_WEBHOOK_SECRET` = *(Optional)* Webhook secret if you configure webhook URL `https://chocoletty-treat.onrender.com/api/razorpay/webhook` for events `payment.captured` & `order.paid`
+5. Save changes on Render (it restarts automatically). Check `/admin` → **Billing & Invoices** to confirm the gateway badge shows **TEST MODE ACTIVE** or **LIVE MODE ACTIVE**.
